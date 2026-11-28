@@ -32,6 +32,8 @@ var VERSION = 1;
 var PORT = +(process.env.COLLAB_PORT || 8787);
 var TOKEN = crypto.randomBytes(16).toString('hex');
 var MAX_HANDOFF = 2;
+var MAX_REVIEW_ROUNDS = 1;
+var MIN_HEADROOM = 5;
 var JOB_TIMEOUT_MS = 30 * 60 * 1000;
 var USAGE_FRESH_MS = 3 * 60 * 1000;     // 위젯은 1분마다 갱신한다. 3분 넘게 멈췄으면 믿지 않는다
 var SWITCH_MARGIN = 10;                 // 자동 배정: 여유 차이가 10%p 미만이면 지난번 쪽을 그대로 쓴다
@@ -72,6 +74,7 @@ function writeJsonAtomic(file, obj) {
   fs.renameSync(tmp, file);
 }
 function short(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
+function clip(s, max) { s = String(s || '').trim(); return max && s.length > max ? s.slice(0, max) + '\n…' : s; }
 function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
 
@@ -237,8 +240,73 @@ var queue = [];
 var running = null;
 var seq = Date.now();
 var lastAuto = '';                                     // 자동 배정이 지난번에 고른 쪽(흔들림 방지)
+var threadRoles = {};                                  // thread id -> { director, worker, rootPrompt, planReply, files }
 
 function available(agent) { return !!BIN[agent] && !problemOf(agent); }
+
+function usageInput(w, u) {
+  w = w || widgetUsage();
+  u = u || todayUsage();
+  return { fresh: w.fresh, claude: w.claude, gemini: w.gemini, today: u };
+}
+
+function pickRoles(usage, lastWorker, availability) {
+  usage = usage || {};
+  var avail = availability || { claude: true, gemini: true };
+  var fresh = !!usage.fresh;
+  var hc = usage.claude && typeof usage.claude.headroom === 'number' ? usage.claude.headroom : null;
+  var hg = usage.gemini && typeof usage.gemini.headroom === 'number' ? usage.gemini.headroom : null;
+
+  var lowC = fresh && hc !== null && hc < MIN_HEADROOM;
+  var lowG = fresh && hg !== null && hg < MIN_HEADROOM;
+  var okC = !!avail.claude && !lowC;
+  var okG = !!avail.gemini && !lowG;
+
+  if (!okC && !okG) {
+    return { director: null, worker: 'gemini', solo: true, reason: 'Claude·Gemini 모두 사용 불가 → Gemini 단독 시도' };
+  }
+  if (!okC) {
+    var whyC = !avail.claude ? 'Claude 사용 불가' : 'Claude 여유 부족(' + hc + '%)';
+    return { director: null, worker: 'gemini', solo: true, reason: whyC + ' → Gemini 단독' };
+  }
+  if (!okG) {
+    var whyG = !avail.gemini ? 'Gemini 사용 불가' : 'Gemini 여유 부족(' + hg + '%)';
+    return { director: null, worker: 'claude', solo: true, reason: whyG + ' → Claude 단독' };
+  }
+
+  var prev = (lastWorker === 'claude' || lastWorker === 'gemini') ? lastWorker : '';
+
+  if (fresh && hc !== null && hg !== null) {
+    var better = hc > hg ? 'claude' : hg > hc ? 'gemini' : (prev || 'gemini');
+    var worker = better;
+    var kept = false;
+    if (prev && prev !== better && Math.abs(hc - hg) < SWITCH_MARGIN) {
+      worker = prev;
+      kept = true;
+    }
+    var director = OTHER[worker];
+    var txt = 'Claude ' + hc + '% · Gemini ' + hg + '% 남음';
+    var reason = kept
+      ? txt + ' (차이 ' + SWITCH_MARGIN + '%p 미만 유지) → ' + NAME[worker] + '가 작업, ' + NAME[director] + '가 지시'
+      : txt + ' → ' + NAME[worker] + '가 작업, ' + NAME[director] + '가 지시';
+    return { director: director, worker: worker, solo: false, reason: reason };
+  }
+
+  var today = usage.today || {};
+  var tc = (today.claude && typeof today.claude.tokens === 'number') ? today.claude.tokens
+    : (usage.claude && typeof usage.claude.tokens === 'number' ? usage.claude.tokens : 0);
+  var tg = (today.gemini && typeof today.gemini.tokens === 'number') ? today.gemini.tokens
+    : (usage.gemini && typeof usage.gemini.tokens === 'number' ? usage.gemini.tokens : 0);
+  var w2 = tc < tg ? 'claude' : tg < tc ? 'gemini' : (prev || 'gemini');
+  var d2 = OTHER[w2];
+  var t = 'Claude ' + tc.toLocaleString() + ' / Gemini ' + tg.toLocaleString();
+  return {
+    director: d2,
+    worker: w2,
+    solo: false,
+    reason: '위젯 사용량 없음 · 오늘 토큰 ' + t + ' → ' + NAME[w2] + '가 작업, ' + NAME[d2] + '가 지시'
+  };
+}
 
 function pickAgent(target, prefer) {
   if (target === 'claude' || target === 'gemini') return { agent: target, reason: NAME[target] + '에게 직접 지정' };
@@ -268,17 +336,52 @@ function newJob(o) {
   var j = {
     id: 'j' + (seq++).toString(36), at: Date.now(), prompt: o.prompt, target: o.target || 'auto', cont: !!o.cont,
     parent: o.parent || '', thread: o.thread || '', depth: o.depth || 0, from: o.from || 'user', prefer: o.prefer || '', status: 'queued',
-    agent: '', model: '', workspace: '', reason: '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
+    role: o.role || '', phase: o.phase || '', round: o.round || 0, verdict: '',
+    agent: '', model: '', workspace: '', reason: o.reason || '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
   };
   if (!j.thread) j.thread = j.id;
-  queue.push(j);
+  if (o.front) queue.unshift(j);
+  else queue.push(j);
   jobs.push(j);
   setImmediate(pump);
   return j;
 }
 
 function gitStatus(cwd) {
-  try { return cp.execFileSync('git', ['status', '--porcelain'], { cwd: cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); } catch (e) { return []; }
+  try { return cp.execFileSync('git', ['status', '--porcelain'], { cwd: cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).split(/\r?\n/).filter(Boolean); } catch (e) { return []; }
+}
+function hashFile(cwd, rel) {
+  try {
+    return crypto.createHash('sha1').update(fs.readFileSync(path.join(cwd, rel))).digest('hex');
+  } catch (e) {
+    return e && e.code === 'ENOENT' ? 'missing' : null;
+  }
+}
+function snapshotFiles(cwd, files) {
+  var snap = {};
+  if (!cwd || !Array.isArray(files)) return snap;
+  files.forEach(function (f) {
+    if (!f) return;
+    var h = hashFile(cwd, f);
+    if (h !== null) snap[f] = h;
+  });
+  return snap;
+}
+function changedSince(cwd, snapshot) {
+  var changed = [];
+  if (!cwd || !snapshot) return changed;
+  Object.keys(snapshot).forEach(function (f) {
+    var h = hashFile(cwd, f);
+    if (h !== null && h !== snapshot[f]) changed.push(f);
+  });
+  return changed;
+}
+function mergeFiles(base, extra) {
+  var out = Array.isArray(base) ? base.slice() : [];
+  (extra || []).forEach(function (f) {
+    if (f && out.indexOf(f) < 0) out.push(f);
+  });
+  return out;
 }
 
 function preamble(agent, job) {
@@ -298,21 +401,42 @@ function preamble(agent, job) {
   var mine = w.fresh ? w[agent].headroom : null, yours = w.fresh ? w[OTHER[agent]].headroom : null;
   if (mine !== null && yours !== null) lines.push('', '[남은 사용량] 너 ' + mine + '% · 상대(' + NAME[OTHER[agent]] + ') ' + yours + '%');
   else lines.push('', '[오늘 토큰] 너 ' + u[agent].tokens.toLocaleString() + ' · 상대(' + NAME[OTHER[agent]] + ') ' + u[OTHER[agent]].tokens.toLocaleString());
-  if (job.target === 'auto' && job.depth < MAX_HANDOFF) {
-    lines.push('[넘기기] 일을 나눌 수 있고 상대가 여유가 더 많다면, 상대가 혼자 할 수 있는 부분(큰 파일 작성, 검토 등)을 넘겨도 된다.',
-      '넘길 때는 답의 맨 마지막 줄에 정확히 한 줄: `@' + (agent === 'claude' ? 'gemini' : 'claude') + ': <구체적인 할 일>`. 넘길 게 없으면 쓰지 않는다.');
-  }
-  if (job.parent) {
-    var p = jobs.filter(function (x) { return x.id === job.parent; })[0];
-    if (p) lines.push('', '[앞 단계] ' + NAME[p.agent] + '가 너에게 넘긴 일이다. 그 답 요약:', short(p.reply, 2500));
+
+  var prev = job.parent ? jobs.filter(function (x) { return x.id === job.parent; })[0] : null;
+  var tr = threadRoles[job.thread];
+  if (job.phase === 'plan') {
+    lines.push('', '[역할: 지시자 · 계획]',
+      '너는 지시자다. 파일을 고치지 말고, 작업자(상대)가 그대로 따라 할 수 있는 단계별 지시를 써라. 바꿀 파일 경로와 완료 기준을 적어라.');
+  } else if (job.phase === 'work' && job.role === 'worker') {
+    lines.push('', '[역할: 작업자 · ' + (job.round > 0 ? '수정 ' + job.round + '차' : '실행') + ']',
+      '너는 작업자다. 아래 지시대로 파일을 고치고, 바꾼 파일 경로와 결과를 짧게 보고하라.');
+    if (job.round > 0) {
+      if (tr && tr.planReply) lines.push('', '[처음 지시]', clip(tr.planReply, 8000));
+      if (prev) lines.push('', '[검토에서 고칠 점]', clip(prev.reply, 8000));
+    } else if (prev) {
+      lines.push('', '[지시]', clip(prev.reply, 8000));
+    }
+  } else if (job.phase === 'review') {
+    lines.push('', '[역할: 지시자 · 검토]',
+      '너는 지시자다. 파일을 고치지 말고, 아래 작업자의 답과 바뀐 파일을 보고 요청과 지시가 제대로 됐는지 검토하라.',
+      '문제가 있으면 고칠 점을 구체적으로 적고, 답의 맨 마지막 줄을 정확히 `판정: 통과` 또는 `판정: 수정 필요` 로 써라.');
+    var changedFiles = (tr && tr.files && tr.files.length) ? tr.files : (prev && prev.files ? prev.files : []);
+    if (prev) lines.push('', '[작업자 답]', clip(prev.reply, 8000));
+    lines.push('', '[바뀐 파일]', changedFiles.length ? changedFiles.join('\n') : '(없음)');
+  } else if (prev) {
+    lines.push('', '[앞 단계] ' + NAME[prev.agent] + '가 너에게 넘긴 일이다. 그 답 요약:', short(prev.reply, 2500));
   }
   lines.push('', '[요청]', job.prompt);
   return lines.join('\n');
 }
 
+var CLAUDE_TOOLS_WORK = 'Read,Edit,Write,Glob,Grep,Bash(node tests/*),Bash(node tools/*),Bash(npm test*),Bash(git status*),Bash(git diff*),Bash(git log*)';
+var CLAUDE_TOOLS_READONLY = 'Read,Glob,Grep,Bash(git status*),Bash(git diff*),Bash(git log*)';
+
 function claudeArgs(prompt, job) {
+  var readOnly = job.role === 'director' || job.phase === 'plan' || job.phase === 'review';
   var a = ['-p', prompt, '--output-format', 'json', '--permission-mode', 'acceptEdits',
-    '--allowedTools', 'Read,Edit,Write,Glob,Grep,Bash(node tests/*),Bash(node tools/*),Bash(npm test*),Bash(git status*),Bash(git diff*),Bash(git log*)'];
+    '--allowedTools', readOnly ? CLAUDE_TOOLS_READONLY : CLAUDE_TOOLS_WORK];
   if (job.model) a.push('--model', job.model);
   if (job.cont && agentState.claude.lastSession) a.push('--resume', agentState.claude.lastSession);
   return a;
@@ -366,6 +490,9 @@ function cleanEnv() {
 
 var child = null;
 function runAgent(agent, job, done) {
+  if (!BIN[agent]) {
+    return done({ ok: false, reply: NAME[agent] + ' 실행 파일이 없어요', usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, cost: 0, session: '', problem: '실행 파일 없음' });
+  }
   var prompt = preamble(agent, job);
   var args = agent === 'claude' ? claudeArgs(prompt, job) : geminiArgs(prompt, job);
   child = cp.execFile(BIN[agent], args, { cwd: job.workspace, env: cleanEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: JOB_TIMEOUT_MS, windowsHide: true },
@@ -388,12 +515,44 @@ function pump() {
   job.workspace = workspaceOf(settings);
   if (!job.workspace) {
     job.status = 'failed'; job.error = '작업 폴더 없음'; job.reply = '설정에서 작업 폴더를 먼저 골라 주세요.';
+    delete threadRoles[job.thread];
     return finish(job);
   }
-  var pick = pickAgent(job.target, job.prefer);
-  if (job.target === 'auto' && !job.prefer && pick.basis) lastAuto = pick.agent;
-  job.reason = pick.reason;
+  var startAgent = '';
+  if (job.role) {
+    var tr = threadRoles[job.thread];
+    if (tr && tr[job.role]) {
+      startAgent = tr[job.role];
+    } else {
+      var fallbackPick = pickAgent(job.target, job.prefer);
+      startAgent = fallbackPick.agent;
+      if (!job.reason) job.reason = fallbackPick.reason;
+    }
+  } else if (job.from === 'user' && job.target === 'auto') {
+    var roles = pickRoles(usageInput(), lastAuto, { claude: available('claude'), gemini: available('gemini') });
+    job.reason = roles.reason;
+    if (roles.solo) {
+      job.role = '';
+      job.phase = 'work';
+      job.round = 0;
+      startAgent = roles.worker;
+      if (available(roles.worker)) lastAuto = roles.worker;
+    } else {
+      lastAuto = roles.worker;
+      threadRoles[job.thread] = { director: roles.director, worker: roles.worker, rootPrompt: job.prompt, planReply: '', files: [] };
+      job.role = 'director';
+      job.phase = 'plan';
+      job.round = 0;
+      startAgent = roles.director;
+    }
+  } else {
+    var pick = pickAgent(job.target, job.prefer);
+    if (job.target === 'auto' && !job.prefer && pick.basis) lastAuto = pick.agent;
+    job.reason = pick.reason;
+    startAgent = pick.agent;
+  }
   var before = gitStatus(job.workspace);
+  var beforeSnap = snapshotFiles(job.workspace, before.map(function (l) { return l.slice(3); }));
   (function attempt(agent) {
     job.agent = agent;
     job.model = settings.models[agent] || '';
@@ -405,27 +564,62 @@ function pump() {
       if (r.session) agentState[agent].lastSession = r.session;
       if (r.problem) setProblem(agent, r.problem);
       else if (r.ok) setProblem(agent, '');
-      // 자동 배정이었고 실패했으면 다른 쪽으로 한 번 넘긴다
-      if (!r.ok && job.target === 'auto' && job.tries.length < 2 && available(OTHER[agent]) && !job.stopped) {
+      // 자동 배정(단독)이었고 실패했으면 다른 쪽으로 한 번 넘긴다. 역할 흐름에서는 역할을 바꾸지 않고 멈춘다.
+      if (!r.ok && job.target === 'auto' && !job.role && job.tries.length < 2 && available(OTHER[agent]) && !job.stopped) {
         job.reason += ' · ' + NAME[agent] + ' 실패(' + (r.problem || short(r.reply, 60)) + ') → ' + NAME[OTHER[agent]] + '로 바꿈';
         return attempt(OTHER[agent]);
       }
       job.reply = r.reply; job.status = job.stopped ? 'stopped' : r.ok ? 'done' : 'failed';
       job.error = r.ok ? '' : job.stopped ? '사용자가 멈춤' : (r.problem || '실패');
       var after = gitStatus(job.workspace);
-      job.files = after.filter(function (l) { return before.indexOf(l) < 0; }).map(function (l) { return l.slice(3); });
-      // 넘기기: 답의 마지막 줄이 @상대: 할 일 (자동 배정일 때만. 직접 지정한 일은 넘기지 않는다)
-      var m = parseHandoff(job.reply);
-      if (r.ok && m && job.target === 'auto' && job.depth < MAX_HANDOFF) {
-        var to = /claude|클로드/i.test(m[1]) ? 'claude' : 'gemini';
-        if (to !== agent) {
-          job.handoff = to;
-          newJob({ prompt: m[2].trim(), target: 'auto', prefer: to, parent: job.id, thread: job.thread, depth: job.depth + 1, from: agent });
+      var statusDiff = after.filter(function (l) { return before.indexOf(l) < 0; }).map(function (l) { return l.slice(3); });
+      var hashDiff = changedSince(job.workspace, beforeSnap);
+      job.files = mergeFiles(statusDiff, hashDiff);
+
+      if (job.role) {
+        var curRoles = threadRoles[job.thread];
+        if (!r.ok || job.stopped || !curRoles) {
+          delete threadRoles[job.thread];
+        } else if (job.phase === 'plan') {
+          curRoles.planReply = job.reply;
+          newJob({
+            prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+            from: agent, role: 'worker', phase: 'work', round: job.round, front: true,
+            reason: NAME[curRoles.director] + ' 지시 완료 → ' + NAME[curRoles.worker] + ' 작업'
+          });
+        } else if (job.phase === 'work') {
+          curRoles.files = mergeFiles(curRoles.files, job.files);
+          newJob({
+            prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+            from: agent, role: 'director', phase: 'review', round: job.round, front: true,
+            reason: NAME[curRoles.worker] + ' 작업 완료 → ' + NAME[curRoles.director] + ' 검토'
+          });
+        } else if (job.phase === 'review') {
+          job.verdict = parseVerdict(job.reply);
+          if (job.verdict === 'revise' && job.round < MAX_REVIEW_ROUNDS) {
+            var nextRound = job.round + 1;
+            newJob({
+              prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+              from: agent, role: 'worker', phase: 'work', round: nextRound, front: true,
+              reason: NAME[curRoles.director] + ' 수정 요청(라운드 ' + nextRound + ') → ' + NAME[curRoles.worker] + ' 재작업'
+            });
+          } else {
+            delete threadRoles[job.thread];
+          }
         }
       }
       finish(job);
     });
-  })(pick.agent);
+  })(startAgent);
+}
+
+/* 답의 마지막 줄이 `판정: 통과` 또는 `판정: 수정 필요`인지 파싱한다 */
+function parseVerdict(reply) {
+  var lines = String(reply || '').trim().split(/\r?\n/);
+  var last = (lines[lines.length - 1] || '').trim().replace(/^[`*\s]+|[`*\s]+$/g, '');
+  if (/^판정\s*[:：]\s*통과$/.test(last)) return 'pass';
+  if (/^판정\s*[:：]\s*수정\s*필요$/.test(last)) return 'revise';
+  return '';
 }
 
 /* 답의 마지막 줄이 `@상대: 할 일` 이면 넘기기. 할 일 안에 백틱(파일 경로)이 있어도 된다 */
@@ -509,7 +703,9 @@ function brainFor(job) {
 /* ---------------- 상태 ---------------- */
 function publicJob(j) {
   return { id: j.id, at: j.at, prompt: j.prompt, target: j.target, prefer: j.prefer, cont: j.cont, parent: j.parent, thread: j.thread || j.id,
-    depth: j.depth, from: j.from, status: j.status, agent: j.agent, model: j.model || '', reason: j.reason, reply: j.reply, error: j.error,
+    depth: j.depth, from: j.from, status: j.status,
+    role: j.role || '', phase: j.phase || '', round: j.round || 0, verdict: j.verdict || '',
+    agent: j.agent, model: j.model || '', reason: j.reason, reply: j.reply, error: j.error,
     weighted: j.weighted, cost: j.cost, files: j.files, started: j.started, ended: j.ended, handoff: j.handoff };
 }
 /* 예전 기록에는 thread가 없으므로 parent를 따라 올라가 묶음을 찾는다 */
@@ -544,6 +740,7 @@ function state() {
         today: u[a], headroom: w[a].headroom, canContinue: !!agentState[a].lastSession };
     }),
     next: pickAgent(settings.mode === 'auto' ? 'auto' : settings.mode),
+    roles: settings.mode === 'auto' ? pickRoles(usageInput(w, u), lastAuto, { claude: available('claude'), gemini: available('gemini') }) : null,
     running: running ? publicJob(running) : null,
     queue: queue.map(publicJob),
     jobs: jobs.slice(-60).map(function (j) { var p = publicJob(j); p.thread = threadOf(j); return p; }),
@@ -631,22 +828,32 @@ function removeConnection() {
   var c = readJson(FILES.connection);
   if (c && c.pid === process.pid) { try { fs.unlinkSync(FILES.connection); } catch (e) {} }
 }
-process.on('exit', removeConnection);
-['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'].forEach(function (sig) {
-  try { process.on(sig, function () { stopRunning(); process.exit(0); }); } catch (e) {}
-});
+if (require.main === module) {
+  process.on('exit', removeConnection);
+  ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'].forEach(function (sig) {
+    try { process.on(sig, function () { stopRunning(); process.exit(0); }); } catch (e) {}
+  });
 
-server.on('error', function (e) {
-  if (e.code === 'EADDRINUSE') console.error('포트 ' + PORT + '을 이미 쓰고 있어요. 협업 센터가 이미 켜져 있는지 확인하세요 (COLLAB_PORT로 바꿀 수 있어요).');
-  else console.error(e);
-  process.exit(1);
-});
-server.listen(PORT, '127.0.0.1', function () {
-  writeConnection();
-  var s = loadSettings();
-  console.log('협업 센터: http://127.0.0.1:' + PORT + '  (끄려면 Ctrl+C)');
-  console.log('작업 폴더: ' + (workspaceOf(s) || '없음 — 위젯이나 settings.json에서 골라 주세요'));
-  console.log('Claude: ' + (BIN.claude || '없음') + (s.models.claude ? ' (모델 ' + s.models.claude + ')' : ''));
-  console.log('Gemini: ' + (BIN.gemini || '없음') + ' (모델 ' + s.models.gemini + ')');
-  console.log('기록: ' + DATA_DIR);
-});
+  server.on('error', function (e) {
+    if (e.code === 'EADDRINUSE') console.error('포트 ' + PORT + '을 이미 쓰고 있어요. 협업 센터가 이미 켜져 있는지 확인하세요 (COLLAB_PORT로 바꿀 수 있어요).');
+    else console.error(e);
+    process.exit(1);
+  });
+  server.listen(PORT, '127.0.0.1', function () {
+    writeConnection();
+    var s = loadSettings();
+    console.log('협업 센터: http://127.0.0.1:' + PORT + '  (끄려면 Ctrl+C)');
+    console.log('작업 폴더: ' + (workspaceOf(s) || '없음 — 위젯이나 settings.json에서 골라 주세요'));
+    console.log('Claude: ' + (BIN.claude || '없음') + (s.models.claude ? ' (모델 ' + s.models.claude + ')' : ''));
+    console.log('Gemini: ' + (BIN.gemini || '없음') + ' (모델 ' + s.models.gemini + ')');
+    console.log('기록: ' + DATA_DIR);
+  });
+}
+
+module.exports = {
+  pickRoles: pickRoles,
+  parseVerdict: parseVerdict,
+  parseHandoff: parseHandoff,
+  snapshotFiles: snapshotFiles,
+  changedSince: changedSince
+};
