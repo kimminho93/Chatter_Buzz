@@ -1588,12 +1588,24 @@ impl DataContext {
         }
         context.insert("display.countdown", runtime.countdown as u8 as f64);
         let collab = runtime.collab;
+        let collab_running = collab.running();
         context.insert("collab.connected", collab.connected as u8 as f64);
-        context.insert("collab.running", collab.running() as u8 as f64);
+        context.insert("collab.running", collab_running as u8 as f64);
+        context.insert(
+            "collab.idle",
+            (collab.connected && !collab_running) as u8 as f64,
+        );
         context.insert("collab.claude.busy", collab.claude_busy as u8 as f64);
         context.insert("collab.gemini.busy", collab.gemini_busy as u8 as f64);
         context.insert("collab.queue", f64::from(collab.queue));
         context.insert("collab.elapsed", collab.elapsed_secs(now * 1000.0));
+        for descriptor in PROVIDER_DESCRIPTORS {
+            let working = collab.connected && collab.working == Some(descriptor.key);
+            context.insert(
+                &format!("collab.working.{}", descriptor.key),
+                working as u8 as f64,
+            );
+        }
         context.insert(
             "antigravity.gemini.enabled",
             runtime.antigravity_gemini_enabled as u8 as f64,

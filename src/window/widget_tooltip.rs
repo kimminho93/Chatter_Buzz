@@ -75,6 +75,67 @@ pub(super) fn reset_countdown(reset: SystemTime, now: SystemTime, strings: &Stri
     }
 }
 
+fn format_elapsed(seconds: u64, strings: &Strings) -> String {
+    let hours = seconds / 3_600;
+    let minutes = (seconds % 3_600) / 60;
+    let secs = seconds % 60;
+    if hours > 0 {
+        format!(
+            "{hours}{} {minutes}{}",
+            strings.hour_suffix, strings.minute_suffix
+        )
+    } else if minutes > 0 {
+        if secs > 0 {
+            format!(
+                "{minutes}{} {secs}{}",
+                strings.minute_suffix, strings.second_suffix
+            )
+        } else {
+            format!("{minutes}{}", strings.minute_suffix)
+        }
+    } else {
+        format!("{secs}{}", strings.second_suffix)
+    }
+}
+
+fn collab_summary_line(
+    indicator: crate::collab::CollabIndicator,
+    now_unix_ms: f64,
+    language: LanguageId,
+) -> Option<String> {
+    if !indicator.connected {
+        return None;
+    }
+    let working_key = indicator.working.or_else(|| {
+        if indicator.claude_busy {
+            Some("claude")
+        } else if indicator.gemini_busy {
+            Some("antigravity")
+        } else {
+            None
+        }
+    });
+    let Some(provider) = working_key.and_then(ProviderId::from_key) else {
+        return Some(language.text("Collaboration center idle").to_string());
+    };
+    let ai_name = language.text(provider.descriptor().display_name);
+    let mut parts = vec![language
+        .text("{agent} is working")
+        .replace("{agent}", ai_name)];
+    if indicator.started_unix_ms > 0.0 {
+        let elapsed = indicator.elapsed_secs(now_unix_ms).max(0.0) as u64;
+        parts.push(format_elapsed(elapsed, &language.strings()));
+    }
+    if indicator.queue > 0 {
+        parts.push(
+            language
+                .text("{count} queued")
+                .replace("{count}", &indicator.queue.to_string()),
+        );
+    }
+    Some(parts.join(" · "))
+}
+
 fn content(owner: HWND) -> Option<(String, bool, HWND)> {
     let state = lock_state();
     let state = state.as_ref()?;
@@ -96,8 +157,8 @@ fn content(owner: HWND) -> Option<(String, bool, HWND)> {
         state.providers,
         state.language,
     );
-    let text = if !errors.is_empty() {
-        errors.join("\n")
+    let mut lines = if !errors.is_empty() {
+        errors
     } else if let Some(data) = state.data.as_ref().filter(|_| state.last_poll_ok) {
         usage_summary_lines(
             data,
@@ -108,19 +169,25 @@ fn content(owner: HWND) -> Option<(String, bool, HWND)> {
             state.show_antigravity_external,
             Some(SystemTime::now()),
         )
-        .join("\n")
     } else {
-        String::new()
+        Vec::new()
     };
-    Some((
-        if text.is_empty() {
-            state.language.strings().window_title.to_string()
-        } else {
-            text
-        },
-        theme::is_dark_mode(),
-        controller_for(state.hwnd.to_hwnd()),
-    ))
+    if let Some(collab_line) = collab_summary_line(
+        runtime.collab,
+        crate::collab::now_unix_ms(),
+        state.language,
+    ) {
+        if lines.is_empty() {
+            lines.push(state.language.strings().window_title.to_string());
+        }
+        lines.push(collab_line);
+    }
+    let text = if lines.is_empty() {
+        state.language.strings().window_title.to_string()
+    } else {
+        lines.join("\n")
+    };
+    Some((text, theme::is_dark_mode(), controller_for(state.hwnd.to_hwnd())))
 }
 
 fn set_theme(window: HWND, dark: bool) {
@@ -384,6 +451,77 @@ mod tests {
         assert_eq!(
             reset_countdown(now - Duration::from_secs(1), now, &strings),
             "now"
+        );
+    }
+
+    #[test]
+    fn collab_summary_line_formats_working_idle_and_off_states() {
+        let en = LanguageId::English;
+        let ko = LanguageId::from_code("ko").unwrap();
+
+        assert_eq!(
+            collab_summary_line(crate::collab::CollabIndicator::default(), 0.0, en),
+            None
+        );
+
+        let idle = crate::collab::CollabIndicator {
+            connected: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            collab_summary_line(idle, 0.0, en).as_deref(),
+            Some("Collaboration center idle")
+        );
+        assert_eq!(
+            collab_summary_line(idle, 0.0, ko).as_deref(),
+            Some("협업 센터 쉬는 중")
+        );
+
+        let working_queued = crate::collab::CollabIndicator {
+            connected: true,
+            gemini_busy: true,
+            working: Some("antigravity"),
+            queue: 2,
+            started_unix_ms: 1_000_000.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            collab_summary_line(working_queued, 1_192_000.0, en).as_deref(),
+            Some("Antigravity is working · 3m 12s · 2 queued")
+        );
+        assert_eq!(
+            collab_summary_line(working_queued, 1_192_000.0, ko).as_deref(),
+            Some("Antigravity 작업 중 · 3분 12초 · 대기 2개")
+        );
+
+        let working_no_queue = crate::collab::CollabIndicator {
+            connected: true,
+            working: Some("codex"),
+            started_unix_ms: 1_000_000.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            collab_summary_line(working_no_queue, 1_018_000.0, en).as_deref(),
+            Some("Codex is working · 18s")
+        );
+        assert_eq!(
+            collab_summary_line(working_no_queue, 1_018_000.0, ko).as_deref(),
+            Some("Codex 작업 중 · 18초")
+        );
+
+        let working_external = crate::collab::CollabIndicator {
+            connected: true,
+            claude_busy: true,
+            working: Some("claude"),
+            ..Default::default()
+        };
+        assert_eq!(
+            collab_summary_line(working_external, 1_018_000.0, en).as_deref(),
+            Some("Claude Code is working")
+        );
+        assert_eq!(
+            collab_summary_line(working_external, 1_018_000.0, ko).as_deref(),
+            Some("Claude Code 작업 중")
         );
     }
 }

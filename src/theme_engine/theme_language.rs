@@ -1178,7 +1178,9 @@ pub const VALUE_GROUPS: &[ValueGroup] = &[
         pattern: "collab.",
         description: "Claude ↔ Gemini collaboration engine: `connected`, `running`, \
                       `claude.busy` and `gemini.busy` are 1 or 0; `queue` waiting jobs; \
-                      `elapsed` seconds the running job has taken",
+                      `elapsed` seconds the running job has taken. `idle` is 1 while \
+                      connected with nothing running, and `working.<provider>` is 1 for \
+                      the active provider key",
     },
     ValueGroup {
         pattern: "i18n.",

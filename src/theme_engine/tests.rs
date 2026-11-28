@@ -4339,3 +4339,60 @@ fn stacked_rows_follows_the_usage_direction_and_reports_every_state() {
         }
     }
 }
+
+#[test]
+fn collab_working_and_idle_values_reflect_active_provider_and_off_state() {
+    let working_runtime = ThemeRuntime::default().with_collab(crate::collab::CollabIndicator {
+        connected: true,
+        gemini_busy: true,
+        working: Some("antigravity"),
+        queue: 2,
+        ..Default::default()
+    });
+    let working = DataContext::from_usage_with_runtime(None, &Canvas::default(), working_runtime);
+    assert_eq!(working.get("collab.connected"), Some(1.0));
+    assert_eq!(working.get("collab.running"), Some(1.0));
+    assert_eq!(working.get("collab.idle"), Some(0.0));
+    assert_eq!(working.get("collab.queue"), Some(2.0));
+    assert_eq!(working.get("collab.working.antigravity"), Some(1.0));
+    for descriptor in PROVIDER_DESCRIPTORS {
+        if descriptor.key != "antigravity" {
+            assert_eq!(
+                working.get(&format!("collab.working.{}", descriptor.key)),
+                Some(0.0),
+                "{}",
+                descriptor.key
+            );
+        }
+    }
+
+    let idle_runtime = ThemeRuntime::default().with_collab(crate::collab::CollabIndicator {
+        connected: true,
+        ..Default::default()
+    });
+    let idle = DataContext::from_usage_with_runtime(None, &Canvas::default(), idle_runtime);
+    assert_eq!(idle.get("collab.connected"), Some(1.0));
+    assert_eq!(idle.get("collab.running"), Some(0.0));
+    assert_eq!(idle.get("collab.idle"), Some(1.0));
+    for descriptor in PROVIDER_DESCRIPTORS {
+        assert_eq!(
+            idle.get(&format!("collab.working.{}", descriptor.key)),
+            Some(0.0),
+            "{}",
+            descriptor.key
+        );
+    }
+
+    let off = DataContext::from_usage_with_runtime(None, &Canvas::default(), ThemeRuntime::default());
+    assert_eq!(off.get("collab.connected"), Some(0.0));
+    assert_eq!(off.get("collab.running"), Some(0.0));
+    assert_eq!(off.get("collab.idle"), Some(0.0));
+    for descriptor in PROVIDER_DESCRIPTORS {
+        assert_eq!(
+            off.get(&format!("collab.working.{}", descriptor.key)),
+            Some(0.0),
+            "{}",
+            descriptor.key
+        );
+    }
+}

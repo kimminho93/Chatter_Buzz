@@ -445,6 +445,20 @@ pub fn start_engine() -> Result<(), StartError> {
 
 /* ---------------- taskbar indicator ---------------- */
 
+/// Map a collaboration engine agent id to the taskbar widget's provider key.
+pub fn provider_key_for_agent(agent: &str) -> Option<&'static str> {
+    match agent.trim().to_ascii_lowercase().as_str() {
+        "claude" => Some("claude"),
+        "gemini" => Some("antigravity"),
+        "codex" => Some("codex"),
+        "cursor" => Some("cursor"),
+        "grok" => Some("grok"),
+        "copilot" => Some("copilot"),
+        "opencode" => Some("opencode"),
+        _ => None,
+    }
+}
+
 /// The few facts the taskbar widget shows. Kept `Copy` so it can ride on
 /// `ThemeRuntime`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -452,6 +466,8 @@ pub struct CollabIndicator {
     pub connected: bool,
     pub claude_busy: bool,
     pub gemini_busy: bool,
+    /// Widget provider key of the AI currently working, if any.
+    pub working: Option<&'static str>,
     pub queue: u32,
     /// When the running job started, Unix milliseconds; 0 when unknown.
     pub started_unix_ms: f64,
@@ -465,10 +481,29 @@ impl CollabIndicator {
         // Work started outside the center still lights the taskbar: it is real
         // work spending the same quota.
         let busy = |id: &str| state.agent(id).is_some_and(|agent| agent.busy || agent.external);
+        let working = state
+            .running
+            .as_ref()
+            .and_then(|job| provider_key_for_agent(&job.agent))
+            .or_else(|| {
+                state
+                    .agents
+                    .iter()
+                    .filter(|agent| agent.busy)
+                    .find_map(|agent| provider_key_for_agent(&agent.id))
+            })
+            .or_else(|| {
+                state
+                    .agents
+                    .iter()
+                    .filter(|agent| agent.external)
+                    .find_map(|agent| provider_key_for_agent(&agent.id))
+            });
         Self {
             connected: true,
             claude_busy: busy("claude"),
             gemini_busy: busy("gemini"),
+            working,
             queue: state.queue.len().min(u32::MAX as usize) as u32,
             started_unix_ms: state
                 .running
@@ -480,7 +515,7 @@ impl CollabIndicator {
     }
 
     pub fn running(self) -> bool {
-        self.claude_busy || self.gemini_busy
+        self.connected && (self.working.is_some() || self.claude_busy || self.gemini_busy)
     }
 
     /// Seconds the running job has taken so far.
@@ -497,6 +532,7 @@ static INDICATOR: Mutex<CollabIndicator> = Mutex::new(CollabIndicator {
     connected: false,
     claude_busy: false,
     gemini_busy: false,
+    working: None,
     queue: 0,
     started_unix_ms: 0.0,
 });
@@ -698,15 +734,96 @@ mod tests {
     }
 
     #[test]
+    fn provider_key_for_agent_maps_known_agents() {
+        for (agent, expected) in [
+            ("claude", Some("claude")),
+            ("gemini", Some("antigravity")),
+            ("codex", Some("codex")),
+            ("cursor", Some("cursor")),
+            ("grok", Some("grok")),
+            ("copilot", Some("copilot")),
+            ("opencode", Some("opencode")),
+            ("Claude", Some("claude")),
+            ("antigravity", None),
+            ("unknown", None),
+            ("", None),
+        ] {
+            assert_eq!(provider_key_for_agent(agent), expected, "{agent}");
+        }
+    }
+
+    #[test]
+    fn indicator_working_prefers_running_then_busy_then_external_and_none_when_off() {
+        // Running job beats both busy and external agents.
+        let running_wins: EngineState = serde_json::from_str(
+            r#"{
+                "agents": [
+                    {"id": "gemini", "busy": false, "external": true},
+                    {"id": "codex", "busy": true, "external": false}
+                ],
+                "running": {"id": "j1", "agent": "claude", "started": 1000}
+            }"#,
+        )
+        .unwrap();
+        let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(running_wins)));
+        assert_eq!(indicator.working, Some("claude"));
+        assert!(indicator.running());
+
+        // Busy agent beats external agent when no running job is set.
+        let busy_wins: EngineState = serde_json::from_str(
+            r#"{
+                "agents": [
+                    {"id": "gemini", "busy": false, "external": true},
+                    {"id": "codex", "busy": true, "external": false}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(busy_wins)));
+        assert_eq!(indicator.working, Some("codex"));
+        assert!(indicator.running());
+
+        // External agent is used when nothing is running or busy.
+        let external_only: EngineState = serde_json::from_str(
+            r#"{
+                "agents": [
+                    {"id": "claude", "busy": false, "external": false},
+                    {"id": "gemini", "busy": false, "external": true}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(external_only)));
+        assert_eq!(indicator.working, Some("antigravity"));
+        assert!(indicator.running());
+
+        // Connected with nobody working is idle.
+        let idle = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(EngineState::default())));
+        assert!(idle.connected);
+        assert_eq!(idle.working, None);
+        assert!(!idle.running());
+
+        // Off or unreachable reports None.
+        for status in [CollabStatus::Off, CollabStatus::Unreachable] {
+            let off = CollabIndicator::from_status(&status);
+            assert!(!off.connected);
+            assert_eq!(off.working, None);
+            assert!(!off.running());
+        }
+    }
+
+    #[test]
     fn indicator_reports_who_is_working() {
         let state: EngineState = serde_json::from_str(STATE).unwrap();
         let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(state)));
         assert!(indicator.connected && indicator.gemini_busy && !indicator.claude_busy);
+        assert_eq!(indicator.working, Some("antigravity"));
         assert_eq!(indicator.queue, 1);
         assert_eq!(indicator.elapsed_secs(1795850000000.0), 10.0);
         for status in [CollabStatus::Off, CollabStatus::Unreachable] {
             let off = CollabIndicator::from_status(&status);
             assert!(!off.connected && !off.running());
+            assert_eq!(off.working, None);
             assert_eq!(off.elapsed_secs(1795850000000.0), 0.0);
         }
     }

@@ -20,12 +20,477 @@
         "offset_x": 0,
         "offset_y": 0
       },
-      "width": "54 + providers.count * (8 + ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80) + max(0, providers.count - 1) * 8 + (providers.opencode.enabled + providers.cursor.enabled) * 28 + providers.claude.enabled * claude.model.fable.available * if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 28 + 28 * (providers.count > 1), 93)",
+      "width": "(54 + providers.count * (0 + ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80) + max(0, providers.count - 1) * 8 + (providers.opencode.enabled + providers.cursor.enabled) * 28 + providers.claude.enabled * claude.model.fable.available * if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 28 + 28 * (providers.count > 1), 93)) + collab.connected * 42",
       "height": "46",
       "mouse_events": {
         "right_click": "show_context_menu(\"classic-v1\")"
       },
       "children": [
+        {
+          "id": "collab-slot-bg",
+          "name": "Collab slot background",
+          "render": "collab.connected",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#24272EFF"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#383D49FF"
+            },
+            "width": "1"
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "collab-slot-working-claude",
+          "name": "Collab working claude",
+          "render": "collab.working.claude",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#D9775729"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#D97757FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-codex",
+          "name": "Collab working codex",
+          "render": "collab.working.codex",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F529"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#F5F5F5FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-antigravity",
+          "name": "Collab working antigravity",
+          "render": "collab.working.antigravity",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4285F429"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#4285F4FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-opencode",
+          "name": "Collab working opencode",
+          "render": "collab.working.opencode",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4CAF5029"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#4CAF50FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-cursor",
+          "name": "Collab working cursor",
+          "render": "collab.working.cursor",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F529"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#F5F5F5FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-grok",
+          "name": "Collab working grok",
+          "render": "collab.working.grok",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#8B5CF629"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#8B5CF6FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-working-copilot",
+          "name": "Collab working copilot",
+          "render": "collab.working.copilot",
+          "x": "4",
+          "y": "6",
+          "width": "34",
+          "height": "34",
+          "corner_radius": "8",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#EC489929"
+            }
+          },
+          "border": {
+            "color": {
+              "color": "#EC4899FF"
+            },
+            "width": "1.5"
+          }
+        },
+        {
+          "id": "collab-slot-mark-claude",
+          "name": "Collab logo claude",
+          "render": "collab.working.claude",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "claude",
+            "color": {
+              "color": "#D97757FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-codex",
+          "name": "Collab logo codex",
+          "render": "collab.working.codex",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "codex",
+            "color": {
+              "color": "#F5F5F5FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-antigravity",
+          "name": "Collab logo antigravity",
+          "render": "collab.working.antigravity",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "antigravity",
+            "color": {
+              "color": "#4285F4FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-opencode",
+          "name": "Collab logo opencode",
+          "render": "collab.working.opencode",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "opencode",
+            "color": {
+              "color": "#4CAF50FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-cursor",
+          "name": "Collab logo cursor",
+          "render": "collab.working.cursor",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "cursor",
+            "color": {
+              "color": "#F5F5F5FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-grok",
+          "name": "Collab logo grok",
+          "render": "collab.working.grok",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "grok",
+            "color": {
+              "color": "#8B5CF6FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-mark-copilot",
+          "name": "Collab logo copilot",
+          "render": "collab.working.copilot",
+          "x": "11",
+          "y": "13",
+          "width": "20",
+          "height": "20",
+          "content": {
+            "type": "provider_mark",
+            "provider": "copilot",
+            "color": {
+              "color": "#EC4899FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-idle-bar",
+          "name": "Collab idle mark",
+          "render": "collab.idle",
+          "x": "17",
+          "y": "22",
+          "width": "8",
+          "height": "2",
+          "corner_radius": "1",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#8F929CFF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-idle-dot",
+          "name": "Collab idle dot",
+          "render": "collab.idle",
+          "x": "28",
+          "y": "9",
+          "width": "7",
+          "height": "7",
+          "corner_radius": "3.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#30C476FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-claude",
+          "name": "Collab active dot claude",
+          "render": "collab.working.claude",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#D97757FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-codex",
+          "name": "Collab active dot codex",
+          "render": "collab.working.codex",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F5FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-antigravity",
+          "name": "Collab active dot antigravity",
+          "render": "collab.working.antigravity",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4285F4FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-opencode",
+          "name": "Collab active dot opencode",
+          "render": "collab.working.opencode",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4CAF50FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-cursor",
+          "name": "Collab active dot cursor",
+          "render": "collab.working.cursor",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F5FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-grok",
+          "name": "Collab active dot grok",
+          "render": "collab.working.grok",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#8B5CF6FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-dot-copilot",
+          "name": "Collab active dot copilot",
+          "render": "collab.working.copilot",
+          "x": "32",
+          "y": "3",
+          "width": "9",
+          "height": "9",
+          "corner_radius": "4.5",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#EC4899FF"
+            }
+          }
+        },
+        {
+          "id": "collab-slot-queue",
+          "name": "Collab queue badge",
+          "render": "collab.queue > 0",
+          "x": "22",
+          "y": "28",
+          "width": "20",
+          "height": "14",
+          "corner_radius": "7",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F2F4F6FF"
+            }
+          },
+          "content": {
+            "type": "text",
+            "template": "+{collab.queue:0}",
+            "font_family": "Segoe UI",
+            "font_size": "9",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "center",
+            "color": {
+              "color": "#14161AFF"
+            }
+          }
+        },
         {
           "id": "divider-left",
           "name": "Divider left",
@@ -39,13 +504,14 @@
               "color": "#505050FF",
               "light_color": "#A0A0A0FF"
             }
-          }
+          },
+          "x": "(0) + collab.connected * 42"
         },
         {
           "id": "divider-right",
           "name": "Divider right",
           "render": "1",
-          "x": "2",
+          "x": "(2) + collab.connected * 42",
           "y": "10",
           "width": "1",
           "height": "25",
@@ -61,7 +527,7 @@
           "id": "session-label",
           "name": "5-hour label",
           "render": "!(providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available)",
-          "x": "13",
+          "x": "(13) + collab.connected * 42",
           "y": "5",
           "width": "32",
           "height": "13",
@@ -84,7 +550,7 @@
           "id": "weekly-label",
           "name": "7-day label",
           "render": "!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1)",
-          "x": "13",
+          "x": "(13) + collab.connected * 42",
           "y": "28 - 12 * (providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available)",
           "width": "32",
           "height": "13",
@@ -107,7 +573,7 @@
           "id": "claude-window-label",
           "name": "Claude 7-day label",
           "render": "(providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)",
-          "x": "8 + (0)",
+          "x": "0",
           "y": "5",
           "width": "18",
           "height": "13",
@@ -131,7 +597,7 @@
           "id": "fable-window-label",
           "name": "Fable 7-day label",
           "render": "(providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)",
-          "x": "8 + (0)",
+          "x": "0",
           "y": "28",
           "width": "18",
           "height": "13",
@@ -156,7 +622,7 @@
           "name": "Cursor provider",
           "render": "providers.cursor.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 90)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 90",
           "height": "46"
         },
         {
@@ -183,15 +649,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "cursor-session-value",
           "name": "Cursor Auto value",
           "render": "1",
           "parent": "cursor-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
           "width": "90",
           "height": "13",
@@ -234,15 +699,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "cursor-weekly-value",
           "name": "Cursor API value",
           "render": "1",
           "parent": "cursor-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "90",
           "height": "13",
@@ -265,7 +729,7 @@
           "id": "opencode-long-label",
           "name": "OpenCode 7-day or 30-day label",
           "render": "providers.opencode.enabled",
-          "x": "8",
+          "x": "(8) + collab.connected * 42",
           "y": "28",
           "width": "30",
           "height": "13",
@@ -287,8 +751,8 @@
         {
           "id": "provider-row",
           "name": "Enabled providers",
-          "x": "53",
-          "width": "canvas.width - 54",
+          "x": "(53) + collab.connected * 42",
+          "width": "canvas.width - 54 - collab.connected * 42",
           "height": "46",
           "layout": "row",
           "gap": "8"
@@ -298,33 +762,16 @@
           "name": "Claude Code slot",
           "render": "providers.claude.enabled && !(providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80",
           "height": "46"
         },
         {
           "id": "claude-usage",
           "name": "Claude Code usage",
           "render": "providers.claude.enabled",
-          "x": "if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), canvas.width - 9 - ((ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 28), 53 + providers.cursor.enabled * (8 + (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 8))",
-          "width": "8 + (if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 28, (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 80))",
+          "x": "if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), canvas.width - 1 - ((ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 28), collab.connected * 42 + 53 + providers.cursor.enabled * (0 + (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 8))",
+          "width": "if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 90 + 28, (ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 80)",
           "height": "46"
-        },
-        {
-          "id": "claude-busy-dot",
-          "name": "claude working dot",
-          "render": "collab.claude.busy",
-          "parent": "claude-usage",
-          "x": "0",
-          "y": "20",
-          "width": "5",
-          "height": "5",
-          "corner_radius": "2.5",
-          "background": {
-            "type": "colour",
-            "colour": {
-              "color": "#D97757FF"
-            }
-          }
         },
         {
           "id": "claude-session-segments",
@@ -349,15 +796,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "claude-session-value",
           "name": "Claude Code 5-hour value",
           "render": "claude.session.available",
           "parent": "claude-usage",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
           "width": "80",
           "height": "13",
@@ -400,14 +846,14 @@
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
           },
-          "x": "8 + (0 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available))"
+          "x": "0 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)"
         },
         {
           "id": "claude-weekly-value",
           "name": "Claude Code 7-day value",
           "render": "!claude.credits.available",
           "parent": "claude-usage",
-          "x": "8 + ((ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available))",
+          "x": "(ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)",
           "y": "if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 5, 28 - 12 * (providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available))",
           "width": "80",
           "height": "13",
@@ -431,7 +877,7 @@
           "name": "Codex provider",
           "render": "providers.codex.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80",
           "height": "46"
         },
         {
@@ -458,15 +904,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "codex-session-value",
           "name": "Codex 5-hour value",
           "render": "1",
           "parent": "codex-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
           "width": "80",
           "height": "13",
@@ -509,15 +954,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "codex-weekly-value",
           "name": "Codex 7-day value",
           "render": "!codex.credits.available",
           "parent": "codex-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
@@ -541,25 +985,8 @@
           "name": "Antigravity provider",
           "render": "providers.antigravity.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80",
           "height": "46"
-        },
-        {
-          "id": "antigravity-busy-dot",
-          "name": "antigravity working dot",
-          "render": "collab.gemini.busy",
-          "parent": "antigravity-provider",
-          "x": "0",
-          "y": "20",
-          "width": "5",
-          "height": "5",
-          "corner_radius": "2.5",
-          "background": {
-            "type": "colour",
-            "colour": {
-              "color": "#4285F4FF"
-            }
-          }
         },
         {
           "id": "antigravity-session-segments",
@@ -584,15 +1011,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "antigravity-session-value",
           "name": "Antigravity 5-hour value",
           "render": "1",
           "parent": "antigravity-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
           "width": "80",
           "height": "13",
@@ -634,15 +1060,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "antigravity-weekly-value",
           "name": "Antigravity 7-day value",
           "render": "1",
           "parent": "antigravity-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
@@ -666,7 +1091,7 @@
           "name": "OpenCode provider",
           "render": "providers.opencode.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 90)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 90",
           "height": "46"
         },
         {
@@ -693,15 +1118,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "opencode-session-value",
           "name": "OpenCode 5-hour value",
           "render": "1",
           "parent": "opencode-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
           "width": "80",
           "height": "13",
@@ -744,15 +1168,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "opencode-weekly-value",
           "name": "OpenCode long-window value",
           "render": "1",
           "parent": "opencode-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "90",
           "height": "13",
@@ -797,14 +1220,14 @@
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
           },
-          "x": "8 + (0 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available))"
+          "x": "0 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)"
         },
         {
           "id": "claude-credits-value",
           "name": "claude credit balance",
           "render": "claude.credits.available",
           "parent": "claude-usage",
-          "x": "8 + ((ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available))",
+          "x": "(ceil(10 / max(1, providers.count)) * 11 - 1) + 4 + 28 * (providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available)",
           "y": "if((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available), 5, 28 - 12 * (providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available))",
           "width": "80",
           "height": "13",
@@ -849,15 +1272,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "codex-credits-value",
           "name": "codex credit balance",
           "render": "codex.credits.available",
           "parent": "codex-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
@@ -882,7 +1304,7 @@
           "name": "Grok provider",
           "render": "providers.grok.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80",
           "height": "46"
         },
         {
@@ -909,15 +1331,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "grok-pool-value",
           "name": "Grok pool value",
           "render": "!grok.credits.available",
           "parent": "grok-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
@@ -961,15 +1382,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "grok-credits-value",
           "name": "Grok on-demand value",
           "render": "grok.credits.available",
           "parent": "grok-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
@@ -994,7 +1414,7 @@
           "name": "Copilot provider",
           "render": "providers.copilot.enabled",
           "parent": "provider-row",
-          "width": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 80",
           "height": "46"
         },
         {
@@ -1021,15 +1441,14 @@
             "segments": 10,
             "segments_expression": "ceil(10 / max(1, providers.count))",
             "segment_gap": "1"
-          },
-          "x": "8 + (0)"
+          }
         },
         {
           "id": "copilot-pool-value",
           "name": "Copilot pool value",
           "render": "1",
           "parent": "copilot-provider",
-          "x": "8 + (ceil(10 / max(1, providers.count)) * 11 - 1 + 4)",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "28",
           "width": "80",
           "height": "13",
