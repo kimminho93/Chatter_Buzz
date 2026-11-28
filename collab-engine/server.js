@@ -407,6 +407,12 @@ function preamble(agent, job) {
   if (job.phase === 'plan') {
     lines.push('', '[역할: 지시자 · 계획]',
       '너는 지시자다. 파일을 고치지 말고, 작업자(상대)가 그대로 따라 할 수 있는 단계별 지시를 써라. 바꿀 파일 경로와 완료 기준을 적어라.');
+    var worker = (tr && tr.worker) || OTHER[agent];
+    if (worker === 'gemini') {
+      lines.push('작업자는 셸(터미널) 명령을 실행할 수 없고 파일 도구만 쓸 수 있다. 명령 실행을 지시하지 마라.');
+    } else if (worker === 'claude') {
+      lines.push('작업자는 파일 도구와 node tests/*, npm test, git status/diff/log 명령만 쓸 수 있다.');
+    }
   } else if (job.phase === 'work' && job.role === 'worker') {
     lines.push('', '[역할: 작업자 · ' + (job.round > 0 ? '수정 ' + job.round + '차' : '실행') + ']',
       '너는 작업자다. 아래 지시대로 파일을 고치고, 바꾼 파일 경로와 결과를 짧게 보고하라.');

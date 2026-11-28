@@ -259,6 +259,72 @@ fn status_label(language: LanguageId, status: &str) -> (&'static str, egui::Colo
     }
 }
 
+fn role_badge(language: LanguageId, state: &EngineState, id: &str) -> Option<&'static str> {
+    let auto = state.settings.mode.is_empty() || state.settings.mode == "auto";
+    if !auto {
+        return None;
+    }
+    let roles = state.roles.as_ref()?;
+    if roles.solo {
+        (roles.worker == id).then_some(language.text("Working alone"))
+    } else if roles.director.as_deref() == Some(id) {
+        Some(language.text("Director"))
+    } else if roles.worker == id {
+        Some(language.text("Worker"))
+    } else {
+        None
+    }
+}
+
+fn phase_label(language: LanguageId, job: &Job) -> Option<&'static str> {
+    match job.phase.as_str() {
+        "plan" => Some(language.text("Plan")),
+        "work" if job.round > 0 => Some(language.text("Revision")),
+        "work" => Some(language.text("Work")),
+        "review" => Some(language.text("Review")),
+        _ => None,
+    }
+}
+
+fn verdict_label(language: LanguageId, job: &Job) -> Option<(&'static str, egui::Color32)> {
+    if job.phase != "review" {
+        return None;
+    }
+    match job.verdict.as_str() {
+        "pass" => Some((language.text("Passed"), success())),
+        "revise" => Some((language.text("Needs changes"), danger())),
+        _ => None,
+    }
+}
+
+fn is_phase_step(job: &Job) -> bool {
+    matches!(job.phase.as_str(), "work" | "review") && job.from != "user"
+}
+
+fn transition_text(language: LanguageId, job: &Job) -> String {
+    let reason = job.reason.trim();
+    if !reason.is_empty() {
+        return reason.to_owned();
+    }
+    let target = if !job.agent.is_empty() {
+        job.agent.as_str()
+    } else if job.from == "claude" {
+        "gemini"
+    } else if job.from == "gemini" {
+        "claude"
+    } else {
+        ""
+    };
+    let from = agent_name(&job.from);
+    let to = agent_name(target);
+    match job.phase.as_str() {
+        "work" if job.round > 0 => language.text("Revision requested → {agent} reworking").replace("{agent}", to),
+        "work" => language.text("{from} planned → {to} working").replace("{from}", from).replace("{to}", to),
+        "review" => language.text("{from} finished → {to} reviewing").replace("{from}", from).replace("{to}", to),
+        _ => String::new(),
+    }
+}
+
 fn preview(text: &str, limit: usize) -> (String, bool) {
     let trimmed = text.trim();
     if trimmed.chars().count() <= limit {
@@ -601,8 +667,18 @@ fn collab_mode_row(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabVie
                 crate::collab::post("/api/settings", &body, CONTROL_TIMEOUT).map(|_| None).map_err(|error| control_error(language, error))
             });
         }
-        if !state.next.reason.is_empty() {
-            muted_label(ui, state.next.reason.clone(), 13.0);
+        let reason = if selected == "auto" {
+            state
+                .roles
+                .as_ref()
+                .map(|roles| roles.reason.as_str())
+                .filter(|reason| !reason.is_empty())
+                .unwrap_or(&state.next.reason)
+        } else {
+            state.next.reason.as_str()
+        };
+        if !reason.is_empty() {
+            muted_label(ui, reason, 13.0);
         }
     });
 }
@@ -624,6 +700,9 @@ fn collab_agent_card(
         ui.horizontal(|ui| {
             dot(ui, color, 9.0);
             ui.label(egui::RichText::new(agent_name(id)).size(16.0).strong().color(strong_text()));
+            if let Some(role) = role_badge(language, state, id) {
+                chip(ui, role, color);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if !agent.problem.is_empty() {
                     if agent.bin && text_button(ui, language.text("Check again")) && !view.is_acting() {
@@ -792,7 +871,11 @@ fn collab_conversation(ui: &mut egui::Ui, language: LanguageId, view: &mut Colla
             return;
         }
         for job in jobs {
-            collab_prompt(ui, language, job, now);
+            if is_phase_step(job) {
+                muted_label(ui, format!("   ↳ {}", transition_text(language, job)), 12.0);
+            } else {
+                collab_prompt(ui, language, job, now);
+            }
             if job.status != "queued" {
                 collab_reply(ui, language, state, job, now, &mut view.expanded);
             }
@@ -835,6 +918,12 @@ fn collab_reply(ui: &mut egui::Ui, language: LanguageId, state: &EngineState, jo
                 ui.label(egui::RichText::new(agent_name(&job.agent)).size(13.0).strong().color(color));
                 let (label, label_color) = status_label(language, &job.status);
                 chip(ui, label, label_color);
+                if let Some(phase) = phase_label(language, job) {
+                    chip(ui, phase, color);
+                }
+                if let Some((verdict, verdict_color)) = verdict_label(language, job) {
+                    chip(ui, verdict, verdict_color);
+                }
                 let mut meta = Vec::new();
                 if job.status == "running" && job.started > 0.0 {
                     meta.push(duration_text(language, (now - job.started) / 1000.0));
@@ -934,5 +1023,82 @@ mod tests {
             control_error(LanguageId::English, ControlError::Unreachable),
             "Couldn't reach the collaboration center"
         );
+    }
+
+    #[test]
+    fn role_badges_follow_mode_and_solo_state() {
+        use crate::collab::{Roles, Settings};
+
+        let english = LanguageId::English;
+        let mut state = EngineState {
+            settings: Settings { mode: "auto".into(), ..Settings::default() },
+            roles: Some(Roles {
+                director: Some("claude".into()),
+                worker: "gemini".into(),
+                solo: false,
+                reason: String::new(),
+            }),
+            ..EngineState::default()
+        };
+        assert_eq!(role_badge(english, &state, "claude"), Some("Director"));
+        assert_eq!(role_badge(english, &state, "gemini"), Some("Worker"));
+
+        state.roles = Some(Roles {
+            director: None,
+            worker: "gemini".into(),
+            solo: true,
+            reason: String::new(),
+        });
+        assert_eq!(role_badge(english, &state, "claude"), None);
+        assert_eq!(role_badge(english, &state, "gemini"), Some("Working alone"));
+
+        state.settings.mode = "claude".into();
+        assert_eq!(role_badge(english, &state, "gemini"), None);
+    }
+
+    #[test]
+    fn phase_verdict_and_transition_labels_match_role_flow() {
+        let english = LanguageId::English;
+        let mut job = Job { phase: "plan".into(), from: "user".into(), ..Job::default() };
+        assert!(!is_phase_step(&job));
+        assert_eq!(phase_label(english, &job), Some("Plan"));
+        assert_eq!(verdict_label(english, &job), None);
+
+        job.phase = "work".into();
+        job.from = "claude".into();
+        job.agent = "gemini".into();
+        assert!(is_phase_step(&job));
+        assert_eq!(phase_label(english, &job), Some("Work"));
+        assert_eq!(transition_text(english, &job), "Claude planned → Gemini working");
+
+        job.round = 1;
+        assert_eq!(phase_label(english, &job), Some("Revision"));
+        assert_eq!(transition_text(english, &job), "Revision requested → Gemini reworking");
+
+        job.reason = "Claude 수정 요청(라운드 1) → Gemini 재작업".into();
+        assert_eq!(transition_text(english, &job), "Claude 수정 요청(라운드 1) → Gemini 재작업");
+
+        let review = Job {
+            phase: "review".into(),
+            from: "gemini".into(),
+            agent: "claude".into(),
+            verdict: "pass".into(),
+            ..Job::default()
+        };
+        assert!(is_phase_step(&review));
+        assert_eq!(phase_label(english, &review), Some("Review"));
+        assert_eq!(verdict_label(english, &review), Some(("Passed", success())));
+        assert_eq!(transition_text(english, &review), "Gemini finished → Claude reviewing");
+
+        let revise = Job { phase: "review".into(), verdict: "revise".into(), ..Job::default() };
+        assert_eq!(verdict_label(english, &revise), Some(("Needs changes", danger())));
+
+        let solo = Job { phase: "work".into(), from: "user".into(), ..Job::default() };
+        assert!(!is_phase_step(&solo));
+
+        let legacy = Job::default();
+        assert!(!is_phase_step(&legacy));
+        assert_eq!(phase_label(english, &legacy), None);
+        assert_eq!(verdict_label(english, &legacy), None);
     }
 }

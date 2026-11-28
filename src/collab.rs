@@ -54,6 +54,7 @@ pub struct EngineState {
     pub usage: Usage,
     pub agents: Vec<Agent>,
     pub next: Next,
+    pub roles: Option<Roles>,
     pub running: Option<Job>,
     pub queue: Vec<Job>,
     pub jobs: Vec<Job>,
@@ -140,6 +141,15 @@ pub struct Next {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
+pub struct Roles {
+    pub director: Option<String>,
+    pub worker: String,
+    pub solo: bool,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
 pub struct Job {
     pub id: String,
     pub at: f64,
@@ -147,6 +157,10 @@ pub struct Job {
     pub target: String,
     pub from: String,
     pub status: String,
+    pub role: String,
+    pub phase: String,
+    pub round: u32,
+    pub verdict: String,
     pub agent: String,
     pub model: String,
     pub reason: String,
@@ -514,11 +528,13 @@ mod tests {
             {"id": "gemini", "name": "Gemini", "bin": true, "model": "gemini-4-neon-high", "problem": "", "busy": false, "external": true, "today": {"tokens": 5, "runs": 1, "cost": 0}, "headroom": null}
         ],
         "next": {"agent": "gemini", "reason": "r", "basis": "usage"},
-        "running": {"id": "j2", "at": 20, "prompt": "b", "status": "running", "agent": "gemini", "started": 1795849990000, "thread": "j1", "files": []},
+        "roles": {"director": "claude", "worker": "gemini", "solo": false, "reason": "Claude 22% · Gemini 80% 남음 → Gemini가 작업, Claude가 지시"},
+        "running": {"id": "j2", "at": 20, "prompt": "b", "from": "claude", "status": "running", "role": "worker", "phase": "work", "round": 1, "verdict": "", "agent": "gemini", "started": 1795849990000, "thread": "j1", "files": []},
         "queue": [{"id": "j3", "at": 30, "prompt": "c", "status": "queued", "thread": "j3"}],
         "jobs": [
             {"id": "j0", "at": 5, "prompt": "old", "status": "done", "agent": "claude"},
-            {"id": "j1", "at": 10, "prompt": "a", "status": "done", "agent": "claude", "handoff": "gemini", "thread": "j1"},
+            {"id": "j4", "at": 8, "prompt": "done", "from": "gemini", "status": "done", "role": "director", "phase": "review", "round": 0, "verdict": "pass", "agent": "claude", "thread": "j4"},
+            {"id": "j1", "at": 10, "prompt": "a", "from": "user", "status": "done", "role": "director", "phase": "plan", "round": 0, "verdict": "", "agent": "claude", "handoff": "gemini", "thread": "j1"},
             {"id": "j2", "at": 20, "prompt": "b", "status": "queued", "thread": "j1"}
         ],
         "gemini": {"running": 1, "brain": {"id": "x", "mtime": 1, "feed": [{"at": 1, "kind": "tool", "text": "파일 읽기"}]}},
@@ -539,7 +555,44 @@ mod tests {
     #[test]
     fn missing_fields_fall_back_to_defaults() {
         let state: EngineState = serde_json::from_str("{}").unwrap();
-        assert!(state.agents.is_empty() && state.running.is_none() && !state.workspace.ok);
+        assert!(state.agents.is_empty() && state.running.is_none() && state.roles.is_none() && !state.workspace.ok);
+    }
+
+    #[test]
+    fn parses_roles_and_job_phase_fields() {
+        let state: EngineState = serde_json::from_str(STATE).unwrap();
+        let roles = state.roles.as_ref().unwrap();
+        assert_eq!(roles.director.as_deref(), Some("claude"));
+        assert_eq!(roles.worker, "gemini");
+        assert!(!roles.solo);
+        assert!(roles.reason.contains("Gemini가 작업"));
+
+        let running = state.running.as_ref().unwrap();
+        assert_eq!(running.role, "worker");
+        assert_eq!(running.phase, "work");
+        assert_eq!(running.round, 1);
+        assert!(running.verdict.is_empty());
+
+        let review = state.jobs.iter().find(|job| job.id == "j4").unwrap();
+        assert_eq!(review.role, "director");
+        assert_eq!(review.phase, "review");
+        assert_eq!(review.round, 0);
+        assert_eq!(review.verdict, "pass");
+
+        let legacy = state.jobs.iter().find(|job| job.id == "j0").unwrap();
+        assert!(legacy.role.is_empty() && legacy.phase.is_empty() && legacy.round == 0 && legacy.verdict.is_empty());
+
+        let solo: EngineState = serde_json::from_str(
+            r#"{"roles": {"director": null, "worker": "gemini", "solo": true, "reason": "Claude 사용 불가 → Gemini 단독"}}"#,
+        )
+        .unwrap();
+        let solo_roles = solo.roles.as_ref().unwrap();
+        assert!(solo_roles.director.is_none());
+        assert_eq!(solo_roles.worker, "gemini");
+        assert!(solo_roles.solo);
+
+        let manual: EngineState = serde_json::from_str(r#"{"roles": null}"#).unwrap();
+        assert!(manual.roles.is_none());
     }
 
     #[test]
