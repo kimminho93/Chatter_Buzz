@@ -1,5 +1,15 @@
 # Claude Code Usage Monitor
 
+> **이 저장소는 수정 버전입니다.** 원본은 [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor)이며, MIT 라이선스에 따라 수정해 공개합니다. 공식 버전이 아닙니다.
+>
+> **This is a modified version** of [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor), shared under its MIT License. It is not the official release.
+>
+> 변경 사항 / Changes:
+> - **Antigravity Gemini 사용량 표시 수정** — Gemini 4 Argon이 메인 "Gemini Models" 그룹에 포함된 뒤로 Gemini 사용량이 표시되지 않던 문제를 고쳤습니다. / Fixes Gemini usage not showing after Google moved Gemini 4 Argon into the main quota group.
+> - **Classic Clear 테마** ([custom-themes/](custom-themes/)) — 글자가 잘리지 않도록 행 이름과 사용량 칸을 넓힌 Classic 변형입니다. `classic-clear.json`을 `%APPDATA%\ClaudeCodeUsageMonitor\themes\`에 넣어 사용하세요. / A Classic variant with wider labels and values so text isn't truncated.
+>
+> ![Classic Clear](custom-themes/preview.png)
+
 ![Windows](https://img.shields.io/badge/platform-Windows-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
