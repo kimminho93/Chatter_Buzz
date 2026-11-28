@@ -121,6 +121,8 @@ pub fn handle_cli_mode(args: &[String]) -> bool {
     };
     let initial_page = if args.iter().any(|argument| argument == "--theme-studio") {
         Page::Studio
+    } else if args.iter().any(|argument| argument == "--collab") {
+        Page::Collab
     } else {
         Page::Settings
     };
@@ -264,6 +266,7 @@ fn run_dashboard(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Settings,
+    Collab,
     Studio,
     ContextMenus,
     Assets,
@@ -575,6 +578,7 @@ struct StudioApp {
     owner: isize,
     update_status: crate::dashboard::UpdateStatus,
     diagnostics: studio_diagnostics::DiagnosticsView,
+    collab: studio_collab::CollabView,
     page: Page,
     settings: SettingsFile,
     synced_poll_interval_ms: u32,
@@ -630,6 +634,7 @@ struct StudioApp {
 }
 
 mod studio_assets;
+mod studio_collab;
 mod studio_context_menus;
 mod studio_core;
 mod studio_diagnostics;

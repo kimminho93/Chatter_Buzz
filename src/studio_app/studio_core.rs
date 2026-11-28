@@ -121,6 +121,7 @@ impl StudioApp {
             owner,
             update_status: crate::dashboard::read_update_status(owner),
             diagnostics: studio_diagnostics::DiagnosticsView::new(),
+            collab: studio_collab::CollabView::new(),
             page: initial_page,
             synced_poll_interval_ms: settings.poll_interval_ms,
             synced_taskbar_lock: settings.lock_taskbar,
@@ -1010,6 +1011,12 @@ impl StudioApp {
                             nav(
                                 ui,
                                 &mut self.page,
+                                Page::Collab,
+                                language.text("Collaboration"),
+                            );
+                            nav(
+                                ui,
+                                &mut self.page,
                                 Page::Studio,
                                 language.text("Theme Studio"),
                             );
@@ -1087,6 +1094,7 @@ impl StudioApp {
                     }
                     match self.page {
                         Page::Settings => self.settings_page(ui),
+                        Page::Collab => self.collab_page(ui),
                         Page::Studio => self.studio_page(ui),
                         Page::ContextMenus => self.context_menus_page(ui),
                         Page::Assets => self.assets_page(ui),

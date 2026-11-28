@@ -449,6 +449,7 @@ fn app_with_surfaces(surfaces: Vec<SceneObject>) -> StudioApp {
         owner: 0,
         update_status: crate::dashboard::UpdateStatus::Idle,
         diagnostics: studio_diagnostics::DiagnosticsView::new(),
+        collab: studio_collab::CollabView::new(),
         page: Page::Studio,
         // Pin English so UI text assertions do not follow the system language.
         settings: {

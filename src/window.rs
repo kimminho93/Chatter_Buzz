@@ -808,6 +808,7 @@ fn theme_runtime_from_state(state: &AppState) -> ThemeRuntime {
             state.show_antigravity_external,
             state.crossfade_opacity,
         )
+        .with_collab(crate::collab::indicator())
 }
 
 /// A transient outage can keep presenting the last real reading while its
@@ -2748,6 +2749,17 @@ pub fn run() {
         taskbar_collision::spawn_reader();
         spawn_taskbar_watchdog();
         spawn_ui_hang_watchdog();
+        // Redraw when the collaboration engine starts or stops work. The
+        // watcher only reads the engine; it never touches the state mutex.
+        crate::collab::spawn_widget_watcher(|| {
+            let controller = SendHwnd(CONTROLLER_HWND.load(Ordering::Relaxed)).to_hwnd();
+            if !controller.is_invalid() {
+                // Posting to a window handle is safe from any thread; a stale
+                // handle only makes the call fail. (This closure sits inside
+                // `run`'s unsafe block.)
+                let _ = PostMessageW(Some(controller), WM_APP_USAGE_UPDATED, WPARAM(0), LPARAM(0));
+            }
+        });
 
         // Initial poll
         if !no_poll {

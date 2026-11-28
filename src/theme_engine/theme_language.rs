@@ -1175,6 +1175,12 @@ pub const VALUE_GROUPS: &[ValueGroup] = &[
         description: "Polling state: `poll_ok`, `has_error` and `loading` are 1 or 0",
     },
     ValueGroup {
+        pattern: "collab.",
+        description: "Claude ↔ Gemini collaboration engine: `connected`, `running`, \
+                      `claude.busy` and `gemini.busy` are 1 or 0; `queue` waiting jobs; \
+                      `elapsed` seconds the running job has taken",
+    },
+    ValueGroup {
         pattern: "i18n.",
         description: "Labels and unit suffixes in the app language",
     },

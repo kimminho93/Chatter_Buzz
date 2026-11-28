@@ -486,12 +486,22 @@ function activity(file, ws) {
   });
   return out.slice(-15).reverse();
 }
-function latestBrain(ws) {
-  var dirs = list(BRAIN_DIR).filter(function (d) { return d.dir; }).sort(function (a, b) { return b.mtime - a.mtime; }).slice(0, 3);
+/* 이 센터가 돌리는 Gemini 작업의 활동만 보여 준다. 다른 곳(다른 센터, 터미널)에서 돌린 agy 기록이
+   더 최근일 수 있으므로, 작업이 시작된 뒤에 바뀌었고 작업 폴더 경로가 들어 있는 기록만 고른다 */
+function transcriptOf(dir) { return path.join(BRAIN_DIR, dir, '.system_generated', 'logs', 'transcript.jsonl'); }
+function mentions(text, ws) {
+  if (!ws) return false;
+  var t = text.toLowerCase();
+  return [ws, ws.replace(/\\/g, '/'), ws.replace(/\\/g, '\\\\')].some(function (p) { return t.indexOf(p.toLowerCase()) >= 0; });
+}
+function brainFor(job) {
+  if (!job || job.agent !== 'gemini' || !job.started) return null;
+  var dirs = list(BRAIN_DIR).filter(function (d) { return d.dir && d.mtime >= job.started - 5000; })
+    .sort(function (a, b) { return b.mtime - a.mtime; }).slice(0, 5);
   for (var i = 0; i < dirs.length; i++) {
-    var base = path.join(BRAIN_DIR, dirs[i].name);
-    var feed = activity(path.join(base, '.system_generated', 'logs', 'transcript.jsonl'), ws);
-    if (feed.length || i === dirs.length - 1) return { id: dirs[i].name, mtime: dirs[i].mtime, feed: feed };
+    var file = transcriptOf(dirs[i].name);
+    if (!mentions(readText(file, 400000), job.workspace)) continue;
+    return { id: dirs[i].name, mtime: dirs[i].mtime, feed: activity(file, job.workspace) };
   }
   return null;
 }
@@ -527,15 +537,17 @@ function state() {
     workspace: { path: ws, name: ws ? path.basename(ws) : '', ok: !!ws },
     usage: w,
     agents: ['claude', 'gemini'].map(function (a) {
+      var own = !!(running && running.agent === a);
+      // busy: this center's job. external: agy runs started elsewhere (another center, tools/gemini.sh, a terminal)
       return { id: a, name: NAME[a], bin: !!BIN[a], model: settings.models[a] || '', problem: problemOf(a),
-        busy: !!(running && running.agent === a) || (a === 'gemini' && gr > 0 && !running),
+        busy: own, external: a === 'gemini' && !own && gr > 0,
         today: u[a], headroom: w[a].headroom, canContinue: !!agentState[a].lastSession };
     }),
     next: pickAgent(settings.mode === 'auto' ? 'auto' : settings.mode),
     running: running ? publicJob(running) : null,
     queue: queue.map(publicJob),
     jobs: jobs.slice(-60).map(function (j) { var p = publicJob(j); p.thread = threadOf(j); return p; }),
-    gemini: { running: gr, brain: latestBrain(ws) }
+    gemini: { running: gr, brain: brainFor(running) }
   };
 }
 

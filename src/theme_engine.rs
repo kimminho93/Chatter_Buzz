@@ -1379,6 +1379,8 @@ pub struct ThemeRuntime {
     pub antigravity_gemini_enabled: bool,
     pub antigravity_external_enabled: bool,
     pub crossfade_opacity: f64,
+    /// Claude ↔ Gemini collaboration engine state, read by `crate::collab`.
+    pub collab: crate::collab::CollabIndicator,
     host_width: u32,
     host_height: u32,
 }
@@ -1397,6 +1399,7 @@ impl Default for ThemeRuntime {
             antigravity_gemini_enabled: true,
             antigravity_external_enabled: false,
             crossfade_opacity: 1.0,
+            collab: crate::collab::CollabIndicator::default(),
             host_width: default_canvas_width(),
             host_height: default_canvas_height(),
         }
@@ -1432,6 +1435,7 @@ impl ThemeRuntime {
             antigravity_gemini_enabled: agy,
             antigravity_external_enabled: false,
             crossfade_opacity: 1.0,
+            collab: crate::collab::CollabIndicator::default(),
             host_width: default_canvas_width(),
             host_height: default_canvas_height(),
         }
@@ -1446,6 +1450,11 @@ impl ThemeRuntime {
         self.antigravity_gemini_enabled = gemini;
         self.antigravity_external_enabled = external;
         self.crossfade_opacity = crossfade_opacity;
+        self
+    }
+
+    pub fn with_collab(mut self, collab: crate::collab::CollabIndicator) -> Self {
+        self.collab = collab;
         self
     }
 
@@ -1578,6 +1587,13 @@ impl DataContext {
             );
         }
         context.insert("display.countdown", runtime.countdown as u8 as f64);
+        let collab = runtime.collab;
+        context.insert("collab.connected", collab.connected as u8 as f64);
+        context.insert("collab.running", collab.running() as u8 as f64);
+        context.insert("collab.claude.busy", collab.claude_busy as u8 as f64);
+        context.insert("collab.gemini.busy", collab.gemini_busy as u8 as f64);
+        context.insert("collab.queue", f64::from(collab.queue));
+        context.insert("collab.elapsed", collab.elapsed_secs(now * 1000.0));
         context.insert(
             "antigravity.gemini.enabled",
             runtime.antigravity_gemini_enabled as u8 as f64,
