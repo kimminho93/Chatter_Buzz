@@ -1,19 +1,25 @@
 //! Collaboration page: what the Claude ↔ Gemini engine is doing, each agent's
-//! model and remaining usage, and the conversation of the current thread.
+//! model and remaining usage, and the conversation of the current thread, with
+//! controls to start the engine, choose the work folder, mode and models, send
+//! work and stop it.
 //!
-//! Read-only for now. The engine state is fetched on a worker thread once a
-//! second while the page is open, so a slow or missing engine never stalls
-//! the dashboard.
+//! Engine state is fetched on a worker thread once a second while the page is
+//! open, and every control request runs on its own worker thread, so a slow or
+//! missing engine never stalls the dashboard.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
-use crate::collab::{CollabStatus, EngineState, Job};
+use crate::collab::{CollabStatus, ControlError, EngineState, Job, ModelList, StartError};
 use crate::ui::theme::{danger, success};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(1);
 const FETCH_TIMEOUT: Duration = Duration::from_millis(1500);
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
+const MODELS_TIMEOUT: Duration = Duration::from_secs(40);
+const START_GRACE: Duration = Duration::from_secs(12);
+const NOTICE_FOR: Duration = Duration::from_secs(6);
 const REPLY_PREVIEW_CHARS: usize = 600;
 
 const CARD_RADIUS: u8 = 16;
@@ -47,15 +53,39 @@ fn card_fill() -> egui::Color32 {
 fn bubble_fill() -> egui::Color32 {
     egui::Color32::from_rgb(48, 52, 59)
 }
+fn control_fill() -> egui::Color32 {
+    egui::Color32::from_rgb(56, 60, 68)
+}
 fn strong_text() -> egui::Color32 {
     egui::Color32::from_rgb(242, 244, 246)
+}
+fn primary_fill() -> egui::Color32 {
+    egui::Color32::from_rgb(242, 244, 246)
+}
+fn primary_text() -> egui::Color32 {
+    egui::Color32::from_rgb(25, 31, 40)
+}
+
+#[derive(Clone)]
+struct Notice {
+    text: String,
+    error: bool,
+    at: Instant,
 }
 
 pub(super) struct CollabView {
     status: Arc<Mutex<Option<CollabStatus>>>,
     fetching: Arc<AtomicBool>,
+    refresh_now: Arc<AtomicBool>,
     last_request: Option<Instant>,
     expanded: HashSet<String>,
+    models: Arc<Mutex<Option<ModelList>>>,
+    models_for_pid: Option<u32>,
+    notice: Arc<Mutex<Option<Notice>>>,
+    acting: Arc<AtomicBool>,
+    starting_since: Option<Instant>,
+    draft: String,
+    confirm_stop: bool,
 }
 
 impl CollabView {
@@ -63,15 +93,22 @@ impl CollabView {
         Self {
             status: Arc::new(Mutex::new(None)),
             fetching: Arc::new(AtomicBool::new(false)),
+            refresh_now: Arc::new(AtomicBool::new(false)),
             last_request: None,
             expanded: HashSet::new(),
+            models: Arc::new(Mutex::new(None)),
+            models_for_pid: None,
+            notice: Arc::new(Mutex::new(None)),
+            acting: Arc::new(AtomicBool::new(false)),
+            starting_since: None,
+            draft: String::new(),
+            confirm_stop: false,
         }
     }
 
     fn refresh(&mut self, context: &egui::Context) {
-        let due = self
-            .last_request
-            .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
+        let forced = self.refresh_now.swap(false, Ordering::AcqRel);
+        let due = forced || self.last_request.is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
         if !due || self.fetching.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -92,11 +129,77 @@ impl CollabView {
         }
     }
 
+    /// Fetch the model lists once per engine run; `agy models` takes seconds.
+    fn ensure_models(&mut self, context: &egui::Context) {
+        let pid = crate::collab::read_connection().map(|connection| connection.pid);
+        if pid.is_none() || pid == self.models_for_pid {
+            return;
+        }
+        self.models_for_pid = pid;
+        let models = Arc::clone(&self.models);
+        let context = context.clone();
+        let _ = std::thread::Builder::new().name("collab-models".into()).spawn(move || {
+            let list = crate::collab::read_connection()
+                .and_then(|connection| crate::collab::fetch_models(&connection, MODELS_TIMEOUT));
+            *models.lock().unwrap_or_else(|error| error.into_inner()) = list;
+            context.request_repaint();
+        });
+    }
+
     fn snapshot(&self) -> Option<CollabStatus> {
-        self.status
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
+        self.status.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    fn model_list(&self) -> Option<ModelList> {
+        self.models.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    fn current_notice(&self) -> Option<Notice> {
+        let mut notice = self.notice.lock().unwrap_or_else(|error| error.into_inner());
+        if notice.as_ref().is_some_and(|notice| notice.at.elapsed() > NOTICE_FOR) {
+            *notice = None;
+        }
+        notice.clone()
+    }
+
+    fn is_acting(&self) -> bool {
+        self.acting.load(Ordering::Acquire)
+    }
+
+    /// Run a control request off the UI thread. `Ok(Some(text))` and errors
+    /// are shown as a notice; the page then refreshes at once.
+    fn act(&self, context: &egui::Context, job: impl FnOnce() -> Result<Option<String>, String> + Send + 'static) {
+        if self.acting.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let acting = Arc::clone(&self.acting);
+        let notice = Arc::clone(&self.notice);
+        let refresh_now = Arc::clone(&self.refresh_now);
+        let context = context.clone();
+        let spawned = std::thread::Builder::new().name("collab-action".into()).spawn(move || {
+            let result = job();
+            let next = match result {
+                Ok(Some(text)) => Some(Notice { text, error: false, at: Instant::now() }),
+                Ok(None) => None,
+                Err(text) => Some(Notice { text, error: true, at: Instant::now() }),
+            };
+            if next.is_some() {
+                *notice.lock().unwrap_or_else(|error| error.into_inner()) = next;
+            }
+            acting.store(false, Ordering::Release);
+            refresh_now.store(true, Ordering::Release);
+            context.request_repaint();
+        });
+        if spawned.is_err() {
+            self.acting.store(false, Ordering::Release);
+        }
+    }
+}
+
+fn control_error(language: LanguageId, error: ControlError) -> String {
+    match error {
+        ControlError::Unreachable => language.text("Couldn't reach the collaboration center").to_owned(),
+        ControlError::Rejected(reason) => reason,
     }
 }
 
@@ -197,15 +300,8 @@ fn dot(ui: &mut egui::Ui, color: egui::Color32, size: f32) {
 
 fn avatar(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::hover());
-    ui.painter()
-        .circle_filled(rect.center(), 15.0, color.gamma_multiply(0.2));
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        egui::FontId::proportional(12.0),
-        color,
-    );
+    ui.painter().circle_filled(rect.center(), 15.0, color.gamma_multiply(0.2));
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(12.0), color);
 }
 
 fn muted_label(ui: &mut egui::Ui, text: impl Into<String>, size: f32) {
@@ -216,12 +312,72 @@ fn key_value(ui: &mut egui::Ui, key: &str, value: &str, value_color: egui::Color
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(key).size(13.0).color(muted()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add(
-                egui::Label::new(egui::RichText::new(value).size(13.0).color(value_color))
-                    .truncate(),
-            );
+            ui.add(egui::Label::new(egui::RichText::new(value).size(13.0).color(value_color)).truncate());
         });
     });
+}
+
+/// A filled button. `primary` is the one main action on a card.
+fn button(ui: &mut egui::Ui, text: &str, primary: bool, enabled: bool) -> bool {
+    let (fill, color) = if primary { (primary_fill(), primary_text()) } else { (control_fill(), strong_text()) };
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(text).size(14.0).strong().color(color))
+            .fill(fill)
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(egui::CornerRadius::same(12))
+            .min_size(egui::vec2(0.0, 36.0)),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    .clicked()
+}
+
+fn danger_button(ui: &mut egui::Ui, text: &str) -> bool {
+    ui.add(
+        egui::Button::new(egui::RichText::new(text).size(14.0).strong().color(egui::Color32::WHITE))
+            .fill(danger())
+            .stroke(egui::Stroke::NONE)
+            .corner_radius(egui::CornerRadius::same(12))
+            .min_size(egui::vec2(0.0, 36.0)),
+    )
+    .clicked()
+}
+
+fn text_button(ui: &mut egui::Ui, text: &str) -> bool {
+    ui.add(egui::Button::new(egui::RichText::new(text).size(13.0).color(muted())).frame(false))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// Toss-style segmented control. Returns the option the user picked.
+fn segmented<'a>(ui: &mut egui::Ui, options: &[(&'a str, &str)], selected: &str, enabled: bool) -> Option<&'a str> {
+    let mut picked = None;
+    egui::Frame::new()
+        .fill(control_fill().gamma_multiply(0.6))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (value, label) in options {
+                    let on = *value == selected;
+                    let response = ui.add_enabled(
+                        enabled,
+                        egui::Button::new(
+                            egui::RichText::new(*label).size(14.0).strong().color(if on { strong_text() } else { muted() }),
+                        )
+                        .fill(if on { control_fill() } else { egui::Color32::TRANSPARENT })
+                        .stroke(egui::Stroke::NONE)
+                        .corner_radius(egui::CornerRadius::same(9))
+                        .min_size(egui::vec2(88.0, 32.0)),
+                    );
+                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                        picked = Some(*value);
+                    }
+                }
+            });
+        });
+    picked
 }
 
 /* ---------------- page ---------------- */
@@ -229,382 +385,518 @@ fn key_value(ui: &mut egui::Ui, key: &str, value: &str, value_color: egui::Color
 impl StudioApp {
     pub(super) fn collab_page(&mut self, ui: &mut egui::Ui) {
         let language = self.language();
-        self.collab.refresh(ui.ctx());
+        let owner = self.owner;
+        let view = &mut self.collab;
+        view.refresh(ui.ctx());
         ui.ctx().request_repaint_after(REFRESH_EVERY);
-        let status = self.collab.snapshot();
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::Frame::new()
-                    .inner_margin(egui::Margin {
-                        left: 32,
-                        right: 32,
-                        top: 24,
-                        bottom: 32,
-                    })
-                    .show(ui, |ui| {
-                        ui.set_max_width(880.0);
-                        ui.spacing_mut().item_spacing.y = 14.0;
-                        match status {
-                            None => {
-                                muted_label(ui, language.text("Checking the collaboration center…"), 15.0);
-                            }
-                            Some(CollabStatus::Off | CollabStatus::Unreachable) => {
-                                Self::collab_off(ui, language);
-                            }
-                            Some(CollabStatus::Connected(state)) => {
-                                let mut expanded = std::mem::take(&mut self.collab.expanded);
-                                Self::collab_connected(ui, language, &state, &mut expanded);
-                                self.collab.expanded = expanded;
-                            }
-                        }
-                    });
-            });
-    }
-
-    fn collab_off(ui: &mut egui::Ui, language: LanguageId) {
-        card(ui, |ui| {
-            ui.label(
-                egui::RichText::new(language.text("The collaboration center is off"))
-                    .size(24.0)
-                    .strong()
-                    .color(strong_text()),
-            );
-            ui.add_space(4.0);
-            muted_label(
-                ui,
-                language.text("Start it from the project folder, then this page updates on its own."),
-                14.0,
-            );
-            ui.add_space(6.0);
+        let status = view.snapshot();
+        if matches!(status, Some(CollabStatus::Connected(_))) {
+            view.starting_since = None;
+            view.ensure_models(ui.ctx());
+        }
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::new()
-                .fill(bubble_fill())
-                .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::symmetric(12, 8))
+                .inner_margin(egui::Margin { left: 32, right: 32, top: 24, bottom: 32 })
                 .show(ui, |ui| {
-                    ui.label(
-                        egui::RichText::new("node collab-engine/server.js")
-                            .monospace()
-                            .color(strong_text()),
-                    );
+                    ui.set_max_width(880.0);
+                    ui.spacing_mut().item_spacing.y = 14.0;
+                    if let Some(notice) = view.current_notice() {
+                        let color = if notice.error { danger() } else { success() };
+                        egui::Frame::new()
+                            .fill(color.gamma_multiply(0.14))
+                            .corner_radius(egui::CornerRadius::same(12))
+                            .inner_margin(egui::Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add(egui::Label::new(egui::RichText::new(&notice.text).size(14.0).color(color)).wrap());
+                            });
+                    }
+                    match status {
+                        None => muted_label(ui, language.text("Checking the collaboration center…"), 15.0),
+                        Some(CollabStatus::Off | CollabStatus::Unreachable) => collab_off(ui, language, view),
+                        Some(CollabStatus::Connected(state)) => collab_connected(ui, language, owner, view, &state),
+                    }
                 });
         });
     }
+}
 
-    fn collab_connected(
-        ui: &mut egui::Ui,
-        language: LanguageId,
-        state: &EngineState,
-        expanded: &mut HashSet<String>,
-    ) {
-        Self::collab_status_card(ui, language, state);
-        Self::collab_mode_row(ui, language, state);
-        ui.columns(2, |columns| {
-            for (column, id) in columns.iter_mut().zip(["claude", "gemini"]) {
-                Self::collab_agent_card(column, language, state, id);
-            }
+fn collab_off(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView) {
+    let starting = view.starting_since.is_some_and(|at| at.elapsed() < START_GRACE);
+    if view.starting_since.is_some() && !starting {
+        view.starting_since = None;
+        *view.notice.lock().unwrap_or_else(|error| error.into_inner()) = Some(Notice {
+            text: language.text("The collaboration center didn't start. See engine.log in the collab folder.").to_owned(),
+            error: true,
+            at: Instant::now(),
         });
-        Self::collab_conversation(ui, language, state, expanded);
     }
+    card(ui, |ui| {
+        ui.label(
+            egui::RichText::new(language.text("The collaboration center is off")).size(24.0).strong().color(strong_text()),
+        );
+        muted_label(ui, language.text("Turn it on to give Claude and Gemini work from here."), 14.0);
+        ui.add_space(4.0);
+        let label = if starting { language.text("Starting…") } else { language.text("Start the collaboration center") };
+        if button(ui, label, true, !starting && !view.is_acting()) {
+            view.starting_since = Some(Instant::now());
+            let language_for_job = language;
+            view.act(ui.ctx(), move || match crate::collab::start_engine() {
+                Ok(()) => Ok(None),
+                Err(StartError::NodeMissing) => Err(language_for_job
+                    .text("Node.js is required. Install it from nodejs.org and try again.")
+                    .to_owned()),
+                Err(StartError::NoFreePort) => {
+                    Err(language_for_job.text("Ports 8787 to 8799 are all in use.").to_owned())
+                }
+                Err(StartError::Failed(reason)) => Err(reason),
+            });
+        }
+    });
+}
 
-    fn collab_status_card(ui: &mut egui::Ui, language: LanguageId, state: &EngineState) {
-        let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
-        let busy = state
-            .running
-            .as_ref()
-            .map(|job| job.agent.clone())
-            .or_else(|| state.agents.iter().find(|agent| agent.busy).map(|agent| agent.id.clone()));
-        let elsewhere = state.agents.iter().find(|agent| agent.external).map(|agent| agent.id.clone());
-        card(ui, |ui| {
-            match busy.as_ref().map(|agent| (agent, language.text("{agent} is working"))).or_else(|| {
-                elsewhere.as_ref().map(|agent| (agent, language.text("{agent} is working elsewhere")))
-            }) {
-                Some((agent, sentence)) => {
-                    let (before, after) = sentence.split_once("{agent}").unwrap_or(("", sentence));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let big = |text: &str, color| egui::RichText::new(text).size(24.0).strong().color(color);
-                        if !before.is_empty() {
-                            ui.label(big(before, strong_text()));
+fn collab_connected(ui: &mut egui::Ui, language: LanguageId, owner: isize, view: &mut CollabView, state: &EngineState) {
+    if state.running.is_none() {
+        view.confirm_stop = false;
+    }
+    collab_status_card(ui, language, owner, view, state);
+    if !state.workspace.ok {
+        collab_folder_card(ui, language, owner, view);
+    }
+    collab_mode_row(ui, language, view, state);
+    let models = view.model_list();
+    ui.columns(2, |columns| {
+        for (column, id) in columns.iter_mut().zip(["claude", "gemini"]) {
+            collab_agent_card(column, language, view, state, models.as_ref(), id);
+        }
+    });
+    collab_composer(ui, language, view, state);
+    collab_conversation(ui, language, view, state);
+}
+
+fn pick_folder(ui: &egui::Ui, language: LanguageId, owner: isize, view: &CollabView) {
+    if let Some(folder) = choose_folder(owner, language.text("Choose a work folder")) {
+        let body = serde_json::json!({ "workspace": folder.display().to_string() });
+        view.act(ui.ctx(), move || {
+            crate::collab::post("/api/settings", &body, CONTROL_TIMEOUT).map(|_| None).map_err(|error| control_error(language, error))
+        });
+    }
+}
+
+fn collab_folder_card(ui: &mut egui::Ui, language: LanguageId, owner: isize, view: &mut CollabView) {
+    card(ui, |ui| {
+        ui.label(egui::RichText::new(language.text("Choose a work folder")).size(18.0).strong().color(strong_text()));
+        muted_label(ui, language.text("Claude and Gemini read and edit files in this folder."), 14.0);
+        ui.add_space(4.0);
+        if button(ui, language.text("Choose folder"), true, !view.is_acting()) {
+            pick_folder(ui, language, owner, view);
+        }
+    });
+}
+
+fn collab_status_card(ui: &mut egui::Ui, language: LanguageId, owner: isize, view: &mut CollabView, state: &EngineState) {
+    let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
+    let busy = state
+        .running
+        .as_ref()
+        .map(|job| job.agent.clone())
+        .or_else(|| state.agents.iter().find(|agent| agent.busy).map(|agent| agent.id.clone()));
+    let elsewhere = state.agents.iter().find(|agent| agent.external).map(|agent| agent.id.clone());
+    card(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            let right_width = 220.0;
+            ui.allocate_ui_with_layout(
+                egui::vec2((ui.available_width() - right_width).max(120.0), 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    let headline = busy
+                        .as_ref()
+                        .map(|agent| (agent, language.text("{agent} is working")))
+                        .or_else(|| elsewhere.as_ref().map(|agent| (agent, language.text("{agent} is working elsewhere"))));
+                    match headline {
+                        Some((agent, sentence)) => {
+                            let (before, after) = sentence.split_once("{agent}").unwrap_or(("", sentence));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 0.0;
+                                let big = |text: &str, color| egui::RichText::new(text).size(24.0).strong().color(color);
+                                if !before.is_empty() {
+                                    ui.label(big(before, strong_text()));
+                                }
+                                ui.label(big(agent_name(agent), agent_color(agent)));
+                                ui.label(big(after, strong_text()));
+                            });
                         }
-                        ui.label(big(agent_name(agent), agent_color(agent)));
-                        ui.label(big(after, strong_text()));
-                    });
-                }
-                None => {
-                    ui.label(
-                        egui::RichText::new(language.text("Nothing is running"))
-                            .size(24.0)
-                            .strong()
-                            .color(strong_text()),
-                    );
-                }
-            }
-            let mut parts = Vec::new();
-            if busy.is_none() && elsewhere.is_some() {
-                parts.push(language.text("Started outside the collaboration center").to_owned());
-            }
-            if let Some(job) = state.running.as_ref().filter(|job| job.started > 0.0) {
-                parts.push(
-                    language
-                        .text("{time} so far")
-                        .replace("{time}", &duration_text(language, (now - job.started) / 1000.0)),
-                );
-            }
-            if !state.queue.is_empty() {
-                parts.push(
-                    language
-                        .text("{count} waiting")
-                        .replace("{count}", &state.queue.len().to_string()),
-                );
-            }
-            parts.push(if state.workspace.ok {
-                state.workspace.name.clone()
-            } else {
-                language.text("No work folder chosen").to_owned()
-            });
-            muted_label(ui, parts.join(" · "), 14.0);
-        });
-    }
-
-    fn collab_mode_row(ui: &mut egui::Ui, language: LanguageId, state: &EngineState) {
-        let mode = match state.settings.mode.as_str() {
-            "claude" => language.text("Claude only"),
-            "gemini" => language.text("Gemini only"),
-            _ => language.text("Auto"),
-        };
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(language.text("Mode")).size(13.0).color(muted()));
-            chip(ui, mode, strong_text());
-            if !state.next.reason.is_empty() {
-                muted_label(ui, state.next.reason.clone(), 13.0);
-            }
-        });
-    }
-
-    fn collab_agent_card(ui: &mut egui::Ui, language: LanguageId, state: &EngineState, id: &str) {
-        let agent = state.agent(id).cloned().unwrap_or_default();
-        let usage = if id == "claude" { &state.usage.claude } else { &state.usage.gemini };
-        let color = agent_color(id);
-        let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
-        card(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            ui.horizontal(|ui| {
-                dot(ui, color, 9.0);
-                ui.label(egui::RichText::new(agent_name(id)).size(16.0).strong().color(strong_text()));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !agent.problem.is_empty() {
-                        chip(ui, &agent.problem, danger());
-                    } else if agent.busy {
-                        chip(ui, language.text("Working"), color);
-                    } else if agent.external {
-                        chip(ui, language.text("Working elsewhere"), color);
-                    } else {
-                        chip(ui, language.text("Idle"), muted());
+                        None => {
+                            ui.label(egui::RichText::new(language.text("Nothing is running")).size(24.0).strong().color(strong_text()));
+                        }
                     }
-                });
-            });
-            ui.horizontal(|ui| {
-                match usage.session.as_ref() {
-                    Some(session) => {
-                        ui.label(
-                            egui::RichText::new(format!("{}%", (100.0 - session.used).clamp(0.0, 100.0).round()))
-                                .size(30.0)
-                                .strong()
-                                .color(strong_text()),
-                        );
-                        ui.label(egui::RichText::new(language.text("left in 5 hours")).size(13.0).color(muted()));
+                    let mut parts = Vec::new();
+                    if busy.is_none() && elsewhere.is_some() {
+                        parts.push(language.text("Started outside the collaboration center").to_owned());
                     }
-                    None => {
-                        ui.label(egui::RichText::new(language.text("No usage data")).size(15.0).color(muted()));
+                    if let Some(job) = state.running.as_ref().filter(|job| job.started > 0.0) {
+                        parts.push(language.text("{time} so far").replace("{time}", &duration_text(language, (now - job.started) / 1000.0)));
                     }
-                }
-            });
-            if let Some(weekly) = usage.weekly.as_ref() {
-                let mut value = language
-                    .text("{percent}% left")
-                    .replace("{percent}", &format!("{}", (100.0 - weekly.used).clamp(0.0, 100.0).round()));
-                if weekly.resets_at > now {
-                    value.push_str(" · ");
-                    value.push_str(
-                        &language
-                            .text("resets in {time}")
-                            .replace("{time}", &duration_text(language, (weekly.resets_at - now) / 1000.0)),
-                    );
-                }
-                key_value(ui, language.text("Weekly"), &value, strong_text());
-            }
-            key_value(
-                ui,
-                language.text("Today"),
-                &language
-                    .text("{runs} runs · {tokens} tokens")
-                    .replace("{runs}", &format!("{}", agent.today.runs as u64))
-                    .replace("{tokens}", &tokens_text(agent.today.tokens)),
-                strong_text(),
+                    if !state.queue.is_empty() {
+                        parts.push(language.text("{count} waiting").replace("{count}", &state.queue.len().to_string()));
+                    }
+                    if !parts.is_empty() {
+                        muted_label(ui, parts.join(" · "), 14.0);
+                    }
+                    if state.workspace.ok {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(language.text("Work folder")).size(13.0).color(muted()));
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&state.workspace.path).size(13.0).color(strong_text()))
+                                    .truncate(),
+                            )
+                            .on_hover_text(&state.workspace.path);
+                            if text_button(ui, language.text("Change folder")) && !view.is_acting() {
+                                pick_folder(ui, language, owner, view);
+                            }
+                        });
+                    }
+                },
             );
-            let model = if agent.model.is_empty() {
-                language.text("Default (Claude Code setting)").to_owned()
-            } else {
-                agent.model.clone()
-            };
-            key_value(ui, language.text("Model"), &model, strong_text());
-        });
-    }
-
-    fn collab_conversation(
-        ui: &mut egui::Ui,
-        language: LanguageId,
-        state: &EngineState,
-        expanded: &mut HashSet<String>,
-    ) {
-        let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
-        card(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 12.0;
-            let thread = state.focus_thread();
-            let jobs = thread.map(|id| state.thread_jobs(id)).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(language.text("Conversation")).size(17.0).strong().color(strong_text()));
-                if let Some(first) = jobs.first() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        muted_label(ui, ago_text(language, first.at, now), 12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                if state.running.is_some() {
+                    if view.confirm_stop {
+                        if danger_button(ui, language.text("Yes, stop")) {
+                            view.confirm_stop = false;
+                            view.act(ui.ctx(), move || {
+                                crate::collab::post("/api/stop", &serde_json::json!({}), CONTROL_TIMEOUT)
+                                    .map(|_| Some(language.text("Stopped the job. Files changed so far stay as they are.").to_owned()))
+                                    .map_err(|error| control_error(language, error))
+                            });
+                        }
+                        if button(ui, language.text("Cancel"), false, true) {
+                            view.confirm_stop = false;
+                        }
+                    } else if button(ui, language.text("Stop"), false, !view.is_acting()) {
+                        view.confirm_stop = true;
+                    }
+                } else if text_button(ui, language.text("Turn off")) && !view.is_acting() {
+                    view.act(ui.ctx(), move || {
+                        crate::collab::post("/api/shutdown", &serde_json::json!({}), CONTROL_TIMEOUT)
+                            .map(|_| None)
+                            .map_err(|error| control_error(language, error))
                     });
                 }
             });
-            if jobs.is_empty() {
-                muted_label(ui, language.text("No conversation yet"), 14.0);
+        });
+    });
+}
+
+fn collab_mode_row(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView, state: &EngineState) {
+    let options = [
+        ("auto", language.text("Auto")),
+        ("claude", language.text("Claude only")),
+        ("gemini", language.text("Gemini only")),
+    ];
+    let selected = if state.settings.mode.is_empty() { "auto" } else { state.settings.mode.as_str() };
+    ui.horizontal_wrapped(|ui| {
+        if let Some(mode) = segmented(ui, &options, selected, !view.is_acting()) {
+            let body = serde_json::json!({ "mode": mode });
+            view.act(ui.ctx(), move || {
+                crate::collab::post("/api/settings", &body, CONTROL_TIMEOUT).map(|_| None).map_err(|error| control_error(language, error))
+            });
+        }
+        if !state.next.reason.is_empty() {
+            muted_label(ui, state.next.reason.clone(), 13.0);
+        }
+    });
+}
+
+fn collab_agent_card(
+    ui: &mut egui::Ui,
+    language: LanguageId,
+    view: &mut CollabView,
+    state: &EngineState,
+    models: Option<&ModelList>,
+    id: &str,
+) {
+    let agent = state.agent(id).cloned().unwrap_or_default();
+    let usage = if id == "claude" { &state.usage.claude } else { &state.usage.gemini };
+    let color = agent_color(id);
+    let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
+    card(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.horizontal(|ui| {
+            dot(ui, color, 9.0);
+            ui.label(egui::RichText::new(agent_name(id)).size(16.0).strong().color(strong_text()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !agent.problem.is_empty() {
+                    if agent.bin && text_button(ui, language.text("Check again")) && !view.is_acting() {
+                        view.act(ui.ctx(), move || {
+                            crate::collab::post("/api/clear-problem", &serde_json::json!({}), CONTROL_TIMEOUT)
+                                .map(|_| None)
+                                .map_err(|error| control_error(language, error))
+                        });
+                    }
+                    chip(ui, &agent.problem, danger());
+                } else if agent.busy {
+                    chip(ui, language.text("Working"), color);
+                } else if agent.external {
+                    chip(ui, language.text("Working elsewhere"), color);
+                } else {
+                    chip(ui, language.text("Idle"), muted());
+                }
+            });
+        });
+        ui.horizontal(|ui| match usage.session.as_ref() {
+            Some(session) => {
+                ui.label(
+                    egui::RichText::new(format!("{}%", (100.0 - session.used).clamp(0.0, 100.0).round()))
+                        .size(30.0)
+                        .strong()
+                        .color(strong_text()),
+                );
+                ui.label(egui::RichText::new(language.text("left in 5 hours")).size(13.0).color(muted()));
+            }
+            None => {
+                ui.label(egui::RichText::new(language.text("No usage data")).size(15.0).color(muted()));
+            }
+        });
+        if let Some(weekly) = usage.weekly.as_ref() {
+            let mut value = language
+                .text("{percent}% left")
+                .replace("{percent}", &format!("{}", (100.0 - weekly.used).clamp(0.0, 100.0).round()));
+            if weekly.resets_at > now {
+                value.push_str(" · ");
+                value.push_str(&language.text("resets in {time}").replace("{time}", &duration_text(language, (weekly.resets_at - now) / 1000.0)));
+            }
+            key_value(ui, language.text("Weekly"), &value, strong_text());
+        }
+        key_value(
+            ui,
+            language.text("Today"),
+            &language
+                .text("{runs} runs · {tokens} tokens")
+                .replace("{runs}", &format!("{}", agent.today.runs as u64))
+                .replace("{tokens}", &tokens_text(agent.today.tokens)),
+            strong_text(),
+        );
+        collab_model_picker(ui, language, view, models, id, &agent.model);
+    });
+}
+
+fn collab_model_picker(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView, models: Option<&ModelList>, id: &str, current: &str) {
+    let default_name = language.text("Default (Claude Code setting)");
+    let options: Vec<(String, String)> = match models {
+        Some(list) => {
+            let source = if id == "claude" { &list.claude } else { &list.gemini };
+            let mut options: Vec<(String, String)> = source
+                .iter()
+                .map(|model| (model.id.clone(), if model.id.is_empty() { default_name.to_owned() } else { model.name.clone() }))
+                .collect();
+            // Keep a model chosen earlier visible even if the list no longer has it.
+            if !current.is_empty() && !options.iter().any(|(value, _)| value == current) {
+                options.insert(0, (current.to_owned(), current.to_owned()));
+            }
+            options
+        }
+        None => Vec::new(),
+    };
+    let shown = options
+        .iter()
+        .find(|(value, _)| value == current)
+        .map(|(_, name)| name.clone())
+        .unwrap_or_else(|| if current.is_empty() { default_name.to_owned() } else { current.to_owned() });
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(language.text("Model")).size(13.0).color(muted()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if options.is_empty() {
+                ui.label(egui::RichText::new(&shown).size(13.0).color(strong_text()))
+                    .on_hover_text(language.text("Loading models…"));
                 return;
             }
-            for job in jobs {
-                Self::collab_prompt(ui, language, job, now);
-                if job.status != "queued" {
-                    Self::collab_reply(ui, language, state, job, now, expanded);
-                }
-                if !job.handoff.is_empty() {
-                    muted_label(
-                        ui,
-                        format!(
-                            "   ↳ {}",
-                            language.text("Handed to {agent}").replace("{agent}", agent_name(&job.handoff))
-                        ),
-                        12.0,
-                    );
-                }
-            }
-        });
-    }
-
-    fn collab_prompt(ui: &mut egui::Ui, language: LanguageId, job: &Job, now: f64) {
-        // A handed-off job's prompt was written by the agent that handed it.
-        let (avatar_text, who, color) = match job.from.as_str() {
-            "claude" | "gemini" => ("→", agent_name(&job.from), agent_color(&job.from)),
-            _ => (language.text("Me"), language.text("Me"), strong_text()),
-        };
-        ui.horizontal_top(|ui| {
-            avatar(ui, avatar_text, color);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new(who).size(13.0).strong().color(strong_text()));
-                    if job.status == "queued" {
-                        chip(ui, language.text("Waiting"), muted());
-                    }
-                    muted_label(ui, ago_text(language, job.at, now), 12.0);
-                });
-                Self::bubble(ui, &job.prompt);
-            });
-        });
-    }
-
-    fn collab_reply(
-        ui: &mut egui::Ui,
-        language: LanguageId,
-        state: &EngineState,
-        job: &Job,
-        now: f64,
-        expanded: &mut HashSet<String>,
-    ) {
-        let color = agent_color(&job.agent);
-        ui.horizontal_top(|ui| {
-            avatar(ui, &agent_name(&job.agent)[..1], color);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new(agent_name(&job.agent)).size(13.0).strong().color(color));
-                    let (label, label_color) = status_label(language, &job.status);
-                    chip(ui, label, label_color);
-                    let mut meta = Vec::new();
-                    if job.status == "running" && job.started > 0.0 {
-                        meta.push(duration_text(language, (now - job.started) / 1000.0));
-                    } else if job.ended > 0.0 && job.started > 0.0 {
-                        meta.push(duration_text(language, (job.ended - job.started) / 1000.0));
-                    }
-                    if job.weighted > 0.0 {
-                        meta.push(language.text("{tokens} tokens").replace("{tokens}", &tokens_text(job.weighted)));
-                    }
-                    if !job.model.is_empty() {
-                        meta.push(job.model.clone());
-                    }
-                    muted_label(ui, meta.join(" · "), 12.0);
-                });
-                if job.status == "running" {
-                    Self::bubble(ui, language.text("Working on it…"));
-                    if job.agent == "gemini" {
-                        if let Some(brain) = state.gemini.brain.as_ref() {
-                            for item in brain.feed.iter().take(5) {
-                                muted_label(ui, format!("· {}", item.text), 12.0);
+            let mut picked: Option<String> = None;
+            ui.add_enabled_ui(!view.is_acting(), |ui| {
+                egui::ComboBox::from_id_salt(("collab-model", id))
+                    .selected_text(egui::RichText::new(&shown).size(13.0).color(strong_text()))
+                    .width(220.0)
+                    .height(320.0)
+                    .show_ui(ui, |ui| {
+                        for (value, name) in &options {
+                            if ui.selectable_label(value == current, name).clicked() && value != current {
+                                picked = Some(value.clone());
                             }
                         }
-                    }
-                } else {
-                    let text = if job.reply.trim().is_empty() {
-                        if job.error.is_empty() { language.text("No reply").to_owned() } else { job.error.clone() }
-                    } else {
-                        job.reply.clone()
-                    };
-                    let open = expanded.contains(&job.id);
-                    let (shown, cut) = if open { (text.trim().to_owned(), false) } else { preview(&text, REPLY_PREVIEW_CHARS) };
-                    Self::bubble(ui, &shown);
-                    if (cut || open)
-                        && ui
-                            .link(egui::RichText::new(if open { language.text("Show less") } else { language.text("Show more") }).size(12.0))
-                            .clicked()
-                    {
-                        if open {
-                            expanded.remove(&job.id);
-                        } else {
-                            expanded.insert(job.id.clone());
-                        }
-                    }
-                    if !job.error.is_empty() && !job.reply.trim().is_empty() {
-                        ui.label(egui::RichText::new(&job.error).size(12.0).color(danger()));
-                    }
-                }
-                if !job.files.is_empty() {
-                    muted_label(
-                        ui,
-                        format!("{} · {}", language.text("Changed files"), job.files.join(", ")),
-                        12.0,
-                    );
+                    });
+            });
+            if let Some(model) = picked {
+                let body = serde_json::json!({ "models": { id: model } });
+                view.act(ui.ctx(), move || {
+                    crate::collab::post("/api/settings", &body, CONTROL_TIMEOUT).map(|_| None).map_err(|error| control_error(language, error))
+                });
+            }
+        });
+    });
+}
+
+fn collab_composer(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView, state: &EngineState) {
+    let ready = state.workspace.ok;
+    card(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let hint = if ready { language.text("What should they do?") } else { language.text("Choose a work folder first") };
+        let response = ui.add_enabled(
+            ready,
+            egui::TextEdit::multiline(&mut view.draft)
+                .id_salt("collab-draft")
+                .hint_text(egui::RichText::new(hint).color(muted()))
+                .font(egui::FontId::proportional(15.0))
+                .desired_rows(3)
+                .desired_width(f32::INFINITY)
+                .frame(egui::Frame::NONE),
+        );
+        let ctrl_enter = response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter) && input.modifiers.command);
+        ui.horizontal(|ui| {
+            let target = match state.settings.mode.as_str() {
+                "claude" => language.text("Claude only"),
+                "gemini" => language.text("Gemini only"),
+                _ => language.text("Auto"),
+            };
+            muted_label(ui, format!("{target} · {}", language.text("Ctrl+Enter to send")), 12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let can_send = ready && !view.draft.trim().is_empty() && !view.is_acting();
+                let label = if view.is_acting() { language.text("Sending…") } else { language.text("Send") };
+                if (button(ui, label, true, can_send) || (ctrl_enter && can_send)) && can_send {
+                    let prompt = view.draft.trim().to_owned();
+                    view.draft.clear();
+                    let body = serde_json::json!({ "prompt": prompt });
+                    view.act(ui.ctx(), move || {
+                        crate::collab::post("/api/ask", &body, CONTROL_TIMEOUT).map(|_| None).map_err(|error| control_error(language, error))
+                    });
                 }
             });
         });
-    }
+    });
+}
 
-    fn bubble(ui: &mut egui::Ui, text: &str) {
-        egui::Frame::new()
-            .fill(bubble_fill())
-            .corner_radius(egui::CornerRadius {
-                nw: 4,
-                ne: 14,
-                sw: 14,
-                se: 14,
-            })
-            .inner_margin(egui::Margin::symmetric(14, 10))
-            .show(ui, |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(strong_text())).wrap());
+fn collab_conversation(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView, state: &EngineState) {
+    let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
+    card(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        let thread = state.focus_thread();
+        let jobs = thread.map(|id| state.thread_jobs(id)).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(language.text("Conversation")).size(17.0).strong().color(strong_text()));
+            if let Some(first) = jobs.first() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    muted_label(ui, ago_text(language, first.at, now), 12.0);
+                });
+            }
+        });
+        if jobs.is_empty() {
+            muted_label(ui, language.text("No conversation yet"), 14.0);
+            return;
+        }
+        for job in jobs {
+            collab_prompt(ui, language, job, now);
+            if job.status != "queued" {
+                collab_reply(ui, language, state, job, now, &mut view.expanded);
+            }
+            if !job.handoff.is_empty() {
+                muted_label(ui, format!("   ↳ {}", language.text("Handed to {agent}").replace("{agent}", agent_name(&job.handoff))), 12.0);
+            }
+        }
+    });
+}
+
+fn collab_prompt(ui: &mut egui::Ui, language: LanguageId, job: &Job, now: f64) {
+    // A handed-off job's prompt was written by the agent that handed it.
+    let (avatar_text, who, color) = match job.from.as_str() {
+        "claude" | "gemini" => ("→", agent_name(&job.from), agent_color(&job.from)),
+        _ => (language.text("Me"), language.text("Me"), strong_text()),
+    };
+    ui.horizontal_top(|ui| {
+        avatar(ui, avatar_text, color);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(who).size(13.0).strong().color(strong_text()));
+                if job.status == "queued" {
+                    chip(ui, language.text("Waiting"), muted());
+                }
+                muted_label(ui, ago_text(language, job.at, now), 12.0);
             });
-    }
+            bubble(ui, &job.prompt);
+        });
+    });
+}
+
+fn collab_reply(ui: &mut egui::Ui, language: LanguageId, state: &EngineState, job: &Job, now: f64, expanded: &mut HashSet<String>) {
+    let color = agent_color(&job.agent);
+    ui.horizontal_top(|ui| {
+        avatar(ui, &agent_name(&job.agent)[..1], color);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(agent_name(&job.agent)).size(13.0).strong().color(color));
+                let (label, label_color) = status_label(language, &job.status);
+                chip(ui, label, label_color);
+                let mut meta = Vec::new();
+                if job.status == "running" && job.started > 0.0 {
+                    meta.push(duration_text(language, (now - job.started) / 1000.0));
+                } else if job.ended > 0.0 && job.started > 0.0 {
+                    meta.push(duration_text(language, (job.ended - job.started) / 1000.0));
+                }
+                if job.weighted > 0.0 {
+                    meta.push(language.text("{tokens} tokens").replace("{tokens}", &tokens_text(job.weighted)));
+                }
+                if !job.model.is_empty() {
+                    meta.push(job.model.clone());
+                }
+                muted_label(ui, meta.join(" · "), 12.0);
+            });
+            if job.status == "running" {
+                bubble(ui, language.text("Working on it…"));
+                if job.agent == "gemini" {
+                    if let Some(brain) = state.gemini.brain.as_ref() {
+                        for item in brain.feed.iter().take(5) {
+                            muted_label(ui, format!("· {}", item.text), 12.0);
+                        }
+                    }
+                }
+            } else {
+                let text = if job.reply.trim().is_empty() {
+                    if job.error.is_empty() { language.text("No reply").to_owned() } else { job.error.clone() }
+                } else {
+                    job.reply.clone()
+                };
+                let open = expanded.contains(&job.id);
+                let (shown, cut) = if open { (text.trim().to_owned(), false) } else { preview(&text, REPLY_PREVIEW_CHARS) };
+                bubble(ui, &shown);
+                if (cut || open)
+                    && ui
+                        .link(egui::RichText::new(if open { language.text("Show less") } else { language.text("Show more") }).size(12.0))
+                        .clicked()
+                {
+                    if open {
+                        expanded.remove(&job.id);
+                    } else {
+                        expanded.insert(job.id.clone());
+                    }
+                }
+                if !job.error.is_empty() && !job.reply.trim().is_empty() {
+                    ui.label(egui::RichText::new(&job.error).size(12.0).color(danger()));
+                }
+            }
+            if !job.files.is_empty() {
+                muted_label(ui, format!("{} · {}", language.text("Changed files"), job.files.join(", ")), 12.0);
+            }
+        });
+    });
+}
+
+fn bubble(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::new()
+        .fill(bubble_fill())
+        .corner_radius(egui::CornerRadius { nw: 4, ne: 14, sw: 14, se: 14 })
+        .inner_margin(egui::Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(strong_text())).wrap());
+        });
 }
 
 #[cfg(test)]
@@ -633,5 +925,14 @@ mod tests {
         assert_eq!(tokens_text(950.0), "950");
         assert_eq!(tokens_text(184_000.0), "184.0K");
         assert_eq!(tokens_text(2_500_000.0), "2.5M");
+    }
+
+    #[test]
+    fn control_errors_explain_themselves() {
+        assert_eq!(control_error(LanguageId::English, ControlError::Rejected("작업 폴더를 찾을 수 없어요".into())), "작업 폴더를 찾을 수 없어요");
+        assert_eq!(
+            control_error(LanguageId::English, ControlError::Unreachable),
+            "Couldn't reach the collaboration center"
+        );
     }
 }

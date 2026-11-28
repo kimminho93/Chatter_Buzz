@@ -6,11 +6,17 @@ Claude Code CLI와 Antigravity CLI(`agy`)에게 일을 나눠 주는 작은 Node
 
 ## 실행
 
+보통은 위젯 대시보드의 **협업** 페이지에서 **협업 센터 켜기**를 누르면 됩니다. 위젯 실행 파일에 이 엔진이 들어 있어서,
+`%APPDATA%\ClaudeCodeUsageMonitor\collab\engine\`에 풀어 놓고 8787~8799 중 빈 포트로 창 없이 실행합니다(출력은 `collab\engine.log`).
+작업 폴더, 작업 방식, 모델, 작업 보내기, 멈추기, 끄기도 같은 페이지에서 합니다. `claude-code-usage-monitor.exe --studio --collab`으로 그 페이지를 바로 열 수 있습니다.
+
+직접 실행하려면:
+
 ```powershell
 node collab-engine/server.js
 ```
 
-`http://127.0.0.1:8787`에서 열립니다(이 PC에서만). 작업 폴더는 처음 한 번 웹 페이지나 위젯, 또는 아래 설정 파일에서 정합니다.
+`http://127.0.0.1:8787`에서 열립니다(이 PC에서만, `COLLAB_PORT`로 변경). 작업 폴더는 처음 한 번 대시보드, 웹 페이지, 또는 아래 설정 파일에서 정합니다.
 
 필요한 것:
 

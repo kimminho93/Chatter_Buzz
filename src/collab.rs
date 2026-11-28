@@ -265,6 +265,143 @@ pub fn read_status(timeout: Duration) -> CollabStatus {
     }
 }
 
+/* ---------------- control (dashboard) ---------------- */
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ModelInfo {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ModelList {
+    pub claude: Vec<ModelInfo>,
+    pub gemini: Vec<ModelInfo>,
+    pub error: String,
+}
+
+pub fn fetch_models(connection: &Connection, timeout: Duration) -> Option<ModelList> {
+    let url = format!("http://127.0.0.1:{}/api/models", connection.port);
+    let mut response = http_agent(timeout).get(&url).call().ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    response.body_mut().read_json().ok()
+}
+
+/// Why a control request failed, in words the dashboard can show as is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ControlError {
+    /// The engine is off or did not answer.
+    Unreachable,
+    /// The engine refused the request and said why (already in Korean).
+    Rejected(String),
+}
+
+/// Send an authenticated request to the running engine.
+pub fn post(path: &str, body: &serde_json::Value, timeout: Duration) -> Result<serde_json::Value, ControlError> {
+    let connection = read_connection().ok_or(ControlError::Unreachable)?;
+    post_to(&connection, path, body, timeout)
+}
+
+fn post_to(
+    connection: &Connection,
+    path: &str,
+    body: &serde_json::Value,
+    timeout: Duration,
+) -> Result<serde_json::Value, ControlError> {
+    let url = format!("http://127.0.0.1:{}{path}", connection.port);
+    let mut response = http_agent(timeout)
+        .post(&url)
+        .header("X-Collab-Token", &connection.token)
+        .send_json(body)
+        .map_err(|_| ControlError::Unreachable)?;
+    let status = response.status().as_u16();
+    let value: serde_json::Value = response.body_mut().read_json().unwrap_or(serde_json::Value::Null);
+    if status == 200 {
+        return Ok(value);
+    }
+    let reason = value
+        .get("error")
+        .and_then(|error| error.as_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("HTTP {status}"));
+    Err(ControlError::Rejected(reason))
+}
+
+/* ---------------- starting the engine ---------------- */
+
+/// The engine ships inside the executable so the widget can start the exact
+/// version it was built with, wherever the repository lives.
+const ENGINE_SERVER: &str = include_str!("../collab-engine/server.js");
+const ENGINE_PAGE: &str = include_str!("../collab-engine/page.html");
+const FIRST_PORT: u16 = 8787;
+const LAST_PORT: u16 = 8799;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// Node.js is not installed or not on PATH.
+    NodeMissing,
+    /// Every port from 8787 to 8799 is taken.
+    NoFreePort,
+    /// Writing the engine files or launching the process failed.
+    Failed(String),
+}
+
+fn engine_dir() -> PathBuf {
+    data_dir().join("engine")
+}
+
+/// Write the bundled engine to `%APPDATA%\…\collab\engine\`, rewriting a file
+/// only when it differs. Returns the path of `server.js`.
+pub fn install_engine() -> std::io::Result<PathBuf> {
+    let dir = engine_dir();
+    std::fs::create_dir_all(&dir)?;
+    for (name, content) in [("server.js", ENGINE_SERVER), ("page.html", ENGINE_PAGE)] {
+        let path = dir.join(name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(content) {
+            std::fs::write(&path, content)?;
+        }
+    }
+    Ok(dir.join("server.js"))
+}
+
+fn free_port() -> Option<u16> {
+    (FIRST_PORT..=LAST_PORT).find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+}
+
+/// Start the engine in the background with no console window. It keeps
+/// running after the dashboard closes; `/api/shutdown` stops it.
+pub fn start_engine() -> Result<(), StartError> {
+    let server = install_engine().map_err(|error| StartError::Failed(error.to_string()))?;
+    let port = free_port().ok_or(StartError::NoFreePort)?;
+    let log = std::fs::File::create(data_dir().join("engine.log")).map_err(|error| StartError::Failed(error.to_string()))?;
+    let log_err = log.try_clone().map_err(|error| StartError::Failed(error.to_string()))?;
+    let mut command = std::process::Command::new("node");
+    command
+        .arg(&server)
+        .env("COLLAB_PORT", port.to_string())
+        .current_dir(engine_dir())
+        .stdin(std::process::Stdio::null())
+        .stdout(log)
+        .stderr(log_err);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // A hidden console of its own, so Ctrl+C in some other console never reaches it.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    }
+    match command.spawn() {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(StartError::NodeMissing),
+        Err(error) => Err(StartError::Failed(error.to_string())),
+    }
+}
+
 /* ---------------- taskbar indicator ---------------- */
 
 /// The few facts the taskbar widget shows. Kept `Copy` so it can ride on
@@ -438,6 +575,80 @@ mod tests {
         );
         assert_eq!(parse_connection("{\"port\":0,\"token\":\"ab\"}"), None);
         assert_eq!(parse_connection("not json"), None);
+    }
+
+    /// Drives a real engine (the bundled copy, in a temporary data folder) through
+    /// the same calls the dashboard buttons make. Skipped when Node.js is missing.
+    #[test]
+    fn dashboard_controls_work_against_a_real_engine() {
+        if std::process::Command::new("node").arg("--version").output().is_err() {
+            eprintln!("node not found; skipping");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("ccum-collab-test-{}", std::process::id()));
+        let data = root.join("data");
+        let workspace = root.join("work");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(root.join("server.js"), ENGINE_SERVER).unwrap();
+        std::fs::write(root.join("page.html"), ENGINE_PAGE).unwrap();
+        let port = free_port().expect("a free port");
+        let mut engine = std::process::Command::new("node")
+            .arg(root.join("server.js"))
+            .env("COLLAB_PORT", port.to_string())
+            .env("COLLAB_DATA_DIR", &data)
+            .env("COLLAB_WORKSPACE", "")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut connection = None;
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(100));
+            connection = std::fs::read_to_string(data.join("connection.json"))
+                .ok()
+                .and_then(|text| parse_connection(&text));
+            if connection.is_some() {
+                break;
+            }
+        }
+        let connection = connection.expect("engine wrote connection.json");
+        let timeout = Duration::from_secs(5);
+
+        // Mode and model changes, as the segmented control and model picker send them.
+        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "mode": "gemini" }), timeout).unwrap();
+        assert_eq!(saved["mode"], "gemini");
+        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "models": { "claude": "claude-haiku-5-5" } }), timeout).unwrap();
+        assert_eq!(saved["models"]["claude"], "claude-haiku-5-5");
+        // Folder picker result.
+        let folder = workspace.display().to_string();
+        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "workspace": folder }), timeout).unwrap();
+        assert!(saved["workspace"].as_str().is_some_and(|path| !path.is_empty()));
+        // A refused change comes back with the engine's own reason.
+        let refused = post_to(&connection, "/api/settings", &serde_json::json!({ "workspace": "relative" }), timeout);
+        assert!(matches!(refused, Err(ControlError::Rejected(reason)) if !reason.is_empty()));
+        // A request without the token is refused by the engine.
+        let stranger = Connection { token: "0".repeat(32), ..connection.clone() };
+        assert!(matches!(post_to(&stranger, "/api/stop", &serde_json::json!({}), timeout), Err(ControlError::Rejected(_))));
+        // The state reflects the changes.
+        let state = fetch_state(&connection, timeout).expect("state");
+        assert_eq!(state.settings.mode, "gemini");
+        assert!(state.workspace.ok);
+        assert_eq!(state.agent("claude").unwrap().model, "claude-haiku-5-5");
+        // Stop with nothing running is harmless.
+        let stopped = post_to(&connection, "/api/stop", &serde_json::json!({}), timeout).unwrap();
+        assert_eq!(stopped["stopped"], false);
+        // Turn off removes the connection file.
+        post_to(&connection, "/api/shutdown", &serde_json::json!({}), timeout).unwrap();
+        for _ in 0..50 {
+            if !data.join("connection.json").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!data.join("connection.json").exists());
+        let _ = engine.wait();
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

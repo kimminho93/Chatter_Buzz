@@ -73,6 +73,40 @@ pub(super) fn choose_file(owner: isize, title: &str, filter: &str) -> Option<Pat
     }
 }
 
+/// The Windows folder picker. Returns `None` when the user cancels.
+pub(super) fn choose_folder(owner: isize, title: &str) -> Option<PathBuf> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
+        SIGDN_FILESYSPATH,
+    };
+    let title: Vec<u16> = format!("{title}\0").encode_utf16().collect();
+    // SAFETY: COM calls on this thread with a dialog object we own; the title
+    // buffer outlives the dialog, and the returned path string is freed with
+    // CoTaskMemFree as the API requires. The UI thread may already be in an
+    // apartment, so a failed CoInitializeEx is expected and harmless.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let options = dialog.GetOptions().ok()?;
+        dialog
+            .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+            .ok()?;
+        let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
+        let owner = (owner != 0).then(|| HWND(owner as *mut _));
+        dialog.Show(owner).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const _));
+        path.map(PathBuf::from)
+    }
+}
+
 pub(super) fn choose_save_file(
     owner: isize,
     title: &str,
