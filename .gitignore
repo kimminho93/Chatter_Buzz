@@ -35,3 +35,6 @@ test_bin/
 # Local dev builds and scratch
 /builds/
 /scratch/
+
+# Collaboration center history (per project)
+.collab/

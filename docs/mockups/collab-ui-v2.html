@@ -1,0 +1,3232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>협업 UI 시안 v2 — 위젯 &amp; 협업 탭</title>
+<style>
+  :root {
+    --page-bg: #131417;
+    --page-surface: #1B1D22;
+    --page-border: #2B2F37;
+
+    /* 실제 앱 다크 팔레트 */
+    --app-bg: #1F1F1F;
+    --sidebar-bg: #202020;
+    --card-bg: #26292F;
+    --bubble-bg: #30343B;
+    --input-bg: #383C44;
+    --text-primary: #F2F4F6;
+    --text-muted: #8F929C;
+    --text-dim: #666A74;
+    --border-subtle: #2F333B;
+    --border-strong: #3E434D;
+
+    /* 상태 & AI 컬러 */
+    --success: #30C476;
+    --success-bg: rgba(48, 196, 118, 0.14);
+    --danger: #F04452;
+    --danger-bg: rgba(240, 68, 82, 0.14);
+    --warn: #F59E0B;
+    --warn-bg: rgba(245, 158, 11, 0.14);
+
+    /* 대시보드 AI 컬러 */
+    --claude: #EE8E6B;
+    --claude-bg: rgba(238, 142, 107, 0.14);
+    --gemini: #6A9CF7;
+    --gemini-bg: rgba(106, 156, 247, 0.15);
+
+    /* 위젯 AI 컬러 */
+    --w-claude: #D97757;
+    --w-codex: #F5F5F5;
+    --w-gemini: #4285F4;
+    --w-cursor: #F5F5F5;
+    --w-grok: #8B5CF6;
+    --w-copilot: #EC4899;
+    --w-opencode: #4CAF50;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--page-bg);
+    color: var(--text-primary);
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== 문서 레이아웃 ===== */
+  .doc-wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 40px 28px 96px;
+  }
+
+  .doc-header {
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--page-border);
+    margin-bottom: 36px;
+  }
+
+  .doc-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--gemini);
+    background: rgba(106, 156, 247, 0.12);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+
+  .doc-title {
+    margin: 0 0 8px;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .doc-subtitle {
+    margin: 0 0 22px;
+    font-size: 15px;
+    color: var(--text-muted);
+  }
+
+  .toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .toc a {
+    text-decoration: none;
+    color: var(--text-primary);
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .toc a:hover {
+    background: var(--bubble-bg);
+    border-color: var(--border-strong);
+  }
+
+  .toc a span {
+    color: var(--text-muted);
+    margin-right: 5px;
+    font-weight: 500;
+  }
+
+  .section {
+    margin-bottom: 64px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+
+  .section-title {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .section-num {
+    color: var(--gemini);
+    margin-right: 8px;
+  }
+
+  .example-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+
+  .example-tag::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--gemini);
+  }
+
+  .section-desc {
+    margin: 0 0 20px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .note-box {
+    margin-top: 18px;
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }
+
+  .note-box h4 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .note-box p,
+  .note-box li {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .note-box ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+
+  .note-box li + li {
+    margin-top: 4px;
+  }
+
+  .rec-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--success);
+    background: var(--success-bg);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  .subhead {
+    margin: 26px 0 12px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .muted {
+    color: var(--text-muted);
+  }
+
+  .dim {
+    color: var(--text-dim);
+  }
+
+  /* ===== 1. 위젯 시안 스타일 ===== */
+  .taskbar-stage {
+    background: #0F1115;
+    border: 1px solid var(--page-border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+  }
+
+  .stage-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .stage-sub {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .taskbar-mock {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    height: 48px;
+    background: linear-gradient(180deg, #191B20 0%, #14161A 100%);
+    border-top: 1px solid #2C303A;
+    border-radius: 8px;
+    padding: 0 14px;
+    overflow-x: auto;
+  }
+
+  .taskbar-tray {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #9CA1AD;
+    font-size: 11px;
+    line-height: 1.25;
+    text-align: right;
+    padding-left: 10px;
+    border-left: 1px solid #2A2E37;
+    flex-shrink: 0;
+  }
+
+  /* 실제 46px 위젯 띠 */
+  .widget-strip {
+    display: inline-flex;
+    align-items: center;
+    height: 46px;
+    background: #1C1E23;
+    border: 1px solid #2D313B;
+    border-radius: 8px;
+    padding: 0 10px;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .w-row-labels {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10px;
+    line-height: 15px;
+    color: #8F929C;
+    padding-right: 2px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .w-divider {
+    width: 1px;
+    height: 28px;
+    background: #2E323C;
+    flex-shrink: 0;
+  }
+
+  .w-ai-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .w-metric-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 15px;
+  }
+
+  .w-bars {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .w-seg {
+    width: 7px;
+    height: 6px;
+    border-radius: 1.5px;
+    background: #333741;
+  }
+
+  .w-seg.claude { background: var(--w-claude); }
+  .w-seg.gemini { background: var(--w-gemini); }
+  .w-seg.codex  { background: var(--w-codex); }
+
+  .w-val {
+    font-size: 11px;
+    line-height: 15px;
+    color: #E4E7EC;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .w-val span {
+    color: #8F929C;
+  }
+
+  /* 새로 추가하는 "작업 중" 정사각형 칸 (34x34) */
+  .w-active-slot {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: #24272E;
+    border: 1px solid #353944;
+  }
+
+  .w-active-slot.off-dim {
+    background: #1F2127;
+    border: 1px dashed #323640;
+    opacity: 0.55;
+  }
+
+  .w-active-slot.idle {
+    background: #24272E;
+    border: 1px solid #383D49;
+  }
+
+  .w-active-slot.working-gemini {
+    background: rgba(66, 133, 244, 0.16);
+    border: 1.5px solid var(--w-gemini);
+  }
+
+  .w-active-slot.working-claude {
+    background: rgba(217, 119, 87, 0.16);
+    border: 1.5px solid var(--w-claude);
+  }
+
+  .w-active-slot.working-codex {
+    background: rgba(245, 245, 245, 0.12);
+    border: 1.5px solid var(--w-codex);
+  }
+
+  /* 정적 진행 중 표시 점 (3~5초 폴링용, 애니메이션 없음) */
+  .w-run-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 2px solid #1C1E23;
+  }
+
+  .w-run-dot.gemini { background: var(--w-gemini); }
+  .w-run-dot.claude { background: var(--w-claude); }
+  .w-run-dot.codex  { background: var(--w-codex); }
+  .w-run-dot.idle   { background: var(--success); width: 7px; height: 7px; top: 3px; right: 3px; border: none; }
+
+  /* 대기 수 배지 (+2) */
+  .w-queue-badge {
+    position: absolute;
+    bottom: -4px;
+    right: -5px;
+    height: 14px;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #F2F4F6;
+    color: #14161A;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 14px;
+    text-align: center;
+    border: 1.5px solid #1C1E23;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .widget-states-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  @media (max-width: 900px) {
+    .widget-states-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .state-card {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .state-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .state-card-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .state-card-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 0;
+  }
+
+  .tooltip-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: #121418;
+    border: 1px solid #3A3F4B;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 12px;
+    color: var(--text-primary);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    align-self: flex-start;
+  }
+
+  .tooltip-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-muted);
+    background: #252830;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+
+  /* 지원 AI 7종 팔레트 */
+  .ai-palette {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .ai-chip-demo {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 7px 11px;
+    font-size: 12px;
+  }
+
+  .ai-chip-demo .hex {
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  /* ===== 2 & 3. 대시보드 1100x600 창 프레임 ===== */
+  .window-scroller {
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .window-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+    min-width: 1100px;
+  }
+
+  .app-frame {
+    width: 1100px;
+    height: 600px;
+    background: var(--app-bg);
+    border: 1px solid #343842;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.55);
+    position: relative;
+  }
+
+  /* 왼쪽 메뉴 150px (고정) */
+  .app-sidebar {
+    width: 150px;
+    flex-shrink: 0;
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 10px;
+    gap: 4px;
+  }
+
+  .sidebar-brand {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-muted);
+    padding: 4px 10px 14px;
+    letter-spacing: -0.01em;
+    border-bottom: 1px solid #2A2D34;
+    margin-bottom: 8px;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-muted);
+    cursor: default;
+    white-space: nowrap;
+  }
+
+  .nav-item.active {
+    background: #2C3038;
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+
+  .nav-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--gemini);
+    margin-left: auto;
+  }
+
+  /* 오른쪽 본문 950px */
+  .app-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--app-bg);
+    position: relative;
+  }
+
+  /* 얇은 상단 헤더 */
+  .collab-header {
+    height: 52px;
+    flex-shrink: 0;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #1F1F1F;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .folder-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 6px 11px;
+    border-radius: 9px;
+    cursor: pointer;
+    max-width: 280px;
+    white-space: nowrap;
+  }
+
+  .folder-btn:hover {
+    background: var(--bubble-bg);
+  }
+
+  .folder-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .status-dot.gemini { background: var(--gemini); }
+  .status-dot.claude { background: var(--claude); }
+  .status-dot.idle   { background: var(--success); }
+  .status-dot.warn   { background: var(--warn); }
+  .status-dot.danger { background: var(--danger); }
+
+  .queue-text {
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .stop-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--danger-bg);
+    color: #FF7882;
+    border: 1px solid rgba(240, 68, 82, 0.3);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .stop-btn:hover {
+    background: rgba(240, 68, 82, 0.22);
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  /* 안 A: 헤더 오른쪽 작은 알약 2개 */
+  .usage-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .usage-pill:hover,
+  .usage-pill.open {
+    background: var(--bubble-bg);
+    border-color: var(--gemini);
+  }
+
+  .usage-pill .pct {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  /* 안 A: 클릭 시 펼쳐지는 작은 팝오버 패널 */
+  .popover-panel {
+    position: absolute;
+    top: 56px;
+    right: 18px;
+    width: 344px;
+    background: #24272D;
+    border: 1px solid #3C414C;
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+    z-index: 20;
+  }
+
+  .popover-panel.hidden {
+    display: none;
+  }
+
+  .pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .pop-title {
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .pop-close {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 6px;
+  }
+
+  .pop-close:hover {
+    background: var(--input-bg);
+    color: var(--text-primary);
+  }
+
+  .ai-mini-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 11px;
+    padding: 11px 12px;
+    margin-bottom: 10px;
+  }
+
+  .ai-mini-card:last-of-type {
+    margin-bottom: 0;
+  }
+
+  .ai-mini-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .ai-mini-name {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .health-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .health-tag.ok {
+    color: var(--success);
+    background: var(--success-bg);
+  }
+
+  .health-tag.warn {
+    color: var(--warn);
+    background: var(--warn-bg);
+  }
+
+  .meter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .meter-label {
+    width: 34px;
+    flex-shrink: 0;
+  }
+
+  .meter-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: #353944;
+    overflow: hidden;
+  }
+
+  .meter-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+
+  .meter-fill.claude { background: var(--claude); }
+  .meter-fill.gemini { background: var(--gemini); }
+
+  .meter-val {
+    width: 34px;
+    text-align: right;
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .ai-mini-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #30343D;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .model-select {
+    background: var(--input-bg);
+    border: 1px solid #454A56;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 3px 7px;
+    border-radius: 6px;
+    max-width: 145px;
+  }
+
+  .pop-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--success);
+  }
+
+  .switch-ui {
+    width: 32px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--success);
+    position: relative;
+    display: inline-block;
+  }
+
+  .switch-ui::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #FFFFFF;
+  }
+
+  /* 본문 + (안 B용) 우측 사이드바 컨테이너 */
+  .collab-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  .chat-column {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* 대화 기록 스크롤 영역 */
+  .chat-log {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 24px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .chat-log::-webkit-scrollbar {
+    width: 6px;
+  }
+  .chat-log::-webkit-scrollbar-thumb {
+    background: #363A44;
+    border-radius: 3px;
+  }
+
+  /* 지난 기록 구분선 */
+  .history-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin: 2px 0;
+  }
+
+  .history-divider::before,
+  .history-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border-subtle);
+  }
+
+  .history-collapse-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #24272D;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .history-collapse-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+  }
+
+  /* 사용자 요청 말풍선 */
+  .user-msg-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .user-bubble {
+    max-width: 78%;
+    background: var(--bubble-bg);
+    color: var(--text-primary);
+    padding: 11px 15px;
+    border-radius: 14px 14px 4px 14px;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+
+  .user-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+    text-align: right;
+  }
+
+  /* AI 단계 카드 (단순하고 여백 있게) */
+  .step-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .step-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 13px;
+    padding: 12px 15px;
+  }
+
+  .step-card.live {
+    border-color: rgba(106, 156, 247, 0.48);
+    background: linear-gradient(180deg, rgba(106, 156, 247, 0.07) 0%, #26292F 100%);
+  }
+
+  .step-card.past {
+    opacity: 0.68;
+  }
+
+  .step-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 7px;
+  }
+
+  .step-who {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .ai-name.claude { color: var(--claude); }
+  .ai-name.gemini { color: var(--gemini); }
+
+  .step-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #333842;
+    color: var(--text-primary);
+  }
+
+  .step-chip.plan   { color: #E2C5FF; background: rgba(168, 85, 247, 0.16); }
+  .step-chip.work   { color: #9CC2FF; background: rgba(106, 156, 247, 0.16); }
+  .step-chip.fix    { color: #FDBA74; background: rgba(249, 115, 22, 0.16); }
+  .step-chip.review { color: #CBD5E1; background: rgba(148, 163, 184, 0.16); }
+
+  .verdict-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+
+  .verdict-chip.pass {
+    color: var(--success);
+    background: var(--success-bg);
+  }
+
+  .verdict-chip.needs-fix {
+    color: var(--warn);
+    background: var(--warn-bg);
+  }
+
+  .step-stats {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .step-text {
+    font-size: 13px;
+    color: #E5E8EC;
+    line-height: 1.6;
+    margin: 0;
+  }
+
+  .step-more-body {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #363B46;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    line-height: 1.6;
+  }
+
+  .step-more-body.hidden {
+    display: none;
+  }
+
+  .step-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 9px;
+  }
+
+  .file-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    color: #CFD4DC;
+    background: #1F2228;
+    border: 1px solid #323742;
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .file-chip .add { color: var(--success); }
+  .file-chip .del { color: #FF7882; }
+
+  .more-btn {
+    background: transparent;
+    border: none;
+    color: var(--gemini);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+  }
+
+  .more-btn:hover {
+    text-decoration: underline;
+  }
+
+  /* 작업 중 실시간 진행 줄 */
+  .live-trace {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 8px;
+    padding: 9px 11px;
+    background: #1E2127;
+    border-radius: 9px;
+    font-family: Consolas, monospace;
+    font-size: 11.5px;
+  }
+
+  .trace-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+  }
+
+  .trace-line.now {
+    color: var(--text-primary);
+  }
+
+  .trace-tag {
+    font-family: "Malgun Gothic", sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #2C3039;
+    color: #A9B0BC;
+    flex-shrink: 0;
+  }
+
+  .trace-line.now .trace-tag {
+    background: rgba(106, 156, 247, 0.2);
+    color: #9CC2FF;
+  }
+
+  /* 하단 고정 프롬프트 입력창 */
+  .composer-wrap {
+    flex-shrink: 0;
+    padding: 10px 20px 14px;
+    border-top: 1px solid var(--border-subtle);
+    background: var(--app-bg);
+  }
+
+  .queue-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    background: #24272E;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 5px 10px;
+    margin-bottom: 8px;
+  }
+
+  .queue-strip strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .composer-box {
+    background: var(--card-bg);
+    border: 1px solid #3A3F4B;
+    border-radius: 14px;
+    padding: 10px 12px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .composer-input {
+    width: 100%;
+    min-height: 44px;
+    max-height: 92px;
+    resize: none;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  .composer-input::placeholder {
+    color: #7D818C;
+  }
+
+  .composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .composer-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .mode-segment {
+    display: inline-flex;
+    background: #1E2025;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .mode-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .mode-btn.active {
+    background: var(--input-bg);
+    color: var(--text-primary);
+  }
+
+  .role-hint {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .send-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--gemini);
+    color: #0E1525;
+    border: none;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 7px 14px;
+    border-radius: 9px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .send-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  /* 안 B: 오른쪽 220px 접이식 사이드 패널 */
+  .right-panel {
+    width: 220px;
+    flex-shrink: 0;
+    background: #212328;
+    border-left: 1px solid var(--border-subtle);
+    padding: 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+
+  .right-panel.collapsed {
+    display: none;
+  }
+
+  .panel-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .panel-toggle-btn:hover {
+    color: var(--text-primary);
+    background: var(--bubble-bg);
+  }
+
+  .rp-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    padding: 0 2px;
+  }
+
+  .rp-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 11px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .rp-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .rp-stat-line {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rp-model-select {
+    width: 100%;
+    background: var(--input-bg);
+    border: 1px solid #454A56;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+
+  /* 안 A 팝오버 정적 미리보기 카드 */
+  .popover-static-wrap {
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .popover-static-wrap {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .popover-static {
+    position: static;
+    width: 100%;
+    box-shadow: none;
+  }
+
+  /* 상태별 미니 화면 3종 */
+  .mini-states-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin-top: 12px;
+  }
+
+  @media (max-width: 920px) {
+    .mini-states-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .mini-screen {
+    background: var(--app-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 248px;
+  }
+
+  .mini-bar {
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    background: #202020;
+  }
+
+  .mini-center {
+    flex: 1;
+    padding: 24px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 8px;
+  }
+
+  .mini-icon-circle {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 4px;
+  }
+
+  .mini-h {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .mini-p {
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    max-width: 260px;
+  }
+
+  .primary-btn {
+    background: var(--gemini);
+    color: #0E1525;
+    border: none;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 8px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+  }
+
+  .recent-links {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 6px;
+    width: 100%;
+    max-width: 240px;
+  }
+
+  .recent-item {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 7px;
+    padding: 5px 9px;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .prompt-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .prompt-chip {
+    font-size: 11px;
+    color: #CFD4DC;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    padding: 5px 9px;
+    border-radius: 999px;
+  }
+
+  /* ===== 4. 프로젝트 기록 섹션 ===== */
+  .history-demo-frame {
+    background: var(--app-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .gitignore-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 9px 18px;
+    background: #23262D;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .gitignore-banner code {
+    font-family: Consolas, monospace;
+    color: #D7DCE3;
+    background: #1B1D22;
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
+
+  .banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ghost-btn {
+    background: var(--input-bg);
+    border: 1px solid #484D59;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  .history-demo-body {
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .past-summary-card {
+    background: #23262C;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 12px 15px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .past-summary-left {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .past-summary-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #CFD4DC;
+  }
+
+  .past-summary-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .past-expanded {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-left: 12px;
+    border-left: 2px solid #323640;
+  }
+
+  .past-expanded.hidden {
+    display: none;
+  }
+
+  /* ===== 개발 메모 테이블 & 코드 ===== */
+  .spec-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--page-border);
+    border-radius: 12px;
+    background: var(--page-surface);
+  }
+
+  table.spec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  table.spec-table th,
+  table.spec-table td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--page-border);
+    vertical-align: top;
+  }
+
+  table.spec-table th {
+    background: #20232A;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  table.spec-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  table.spec-table code {
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: #A7C7FF;
+  }
+
+  pre.json-sample {
+    margin: 14px 0 0;
+    background: #17191E;
+    border: 1px solid var(--page-border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #D5DAE2;
+  }
+
+  /* 추천 조합 카드 */
+  .final-rec {
+    background: linear-gradient(135deg, rgba(106, 156, 247, 0.1) 0%, rgba(48, 196, 118, 0.08) 100%);
+    border: 1px solid rgba(106, 156, 247, 0.35);
+    border-radius: 16px;
+    padding: 22px 24px;
+  }
+
+  .final-rec h3 {
+    margin: 0 0 10px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .final-rec p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.75;
+    color: #E2E6EC;
+  }
+
+  .final-rec strong {
+    color: #FFFFFF;
+  }
+</style>
+</head>
+<body>
+
+<div class="doc-wrap">
+
+  <!-- 상단 제목 & 목차 -->
+  <header class="doc-header">
+    <div class="doc-kicker">정적 UI 시안 · Rust egui 구현 기준</div>
+    <h1 class="doc-title">협업 UI 시안 v2</h1>
+    <p class="doc-subtitle">작업 표시줄 위젯에 "작업 중 AI 아이콘 칸"을 추가하고, 협업 탭을 대화 기록과 프롬프트 입력 중심으로 단순화한 시안입니다.</p>
+    <nav class="toc" aria-label="목차">
+      <a href="#sec-widget"><span>1</span>위젯 시안</a>
+      <a href="#sec-tab-a"><span>2</span>협업 탭 안 A</a>
+      <a href="#sec-tab-b"><span>3</span>협업 탭 안 B</a>
+      <a href="#sec-history"><span>4</span>프로젝트 기록</a>
+      <a href="#sec-dev"><span>5</span>개발 메모</a>
+      <a href="#sec-rec"><span>★</span>추천 조합</a>
+    </nav>
+  </header>
+
+  <!-- =========================================================
+       섹션 1: 위젯 시안
+       ========================================================= -->
+  <section class="section" id="sec-widget">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">1</span>위젯 시안 (작업 표시줄 46px 가로 띠)</h2>
+      <span class="example-tag">예시 · 100% 배율 기준 46px</span>
+    </div>
+    <p class="section-desc">
+      기존에는 일하는 AI 막대 앞의 작은 점만 켜졌습니다. 이를 34×34px 정사각형 <strong>"작업 중" 전용 칸</strong>으로 분리해, 어떤 AI 조합을 쓰든 지금 일하는 AI의 아이콘을 한눈에 알아볼 수 있게 바꿉니다.
+    </p>
+
+    <!-- 위치 비교: 맨 왼쪽 vs 맨 오른쪽 -->
+    <h3 class="subhead">위치 비교: 맨 왼쪽 vs 맨 오른쪽</h3>
+
+    <!-- 맨 왼쪽 (추천) -->
+    <div class="taskbar-stage">
+      <div class="stage-label">
+        <span>위치 안 1 — 위젯 맨 왼쪽 <span class="rec-badge">추천</span></span>
+        <span class="stage-sub">시선이 가장 먼저 닿는 첫머리 고정 위치 · AI 개수가 바뀌어도 위치가 흔들리지 않음</span>
+      </div>
+      <div class="taskbar-mock">
+        <div class="widget-strip">
+          <!-- 작업 중 칸 (맨 왼쪽) -->
+          <div class="w-active-slot working-gemini" title="Gemini 작업 중 · 3분 12초 · 대기 1개 · 지시: Claude">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-label="Gemini">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#4285F4"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">G</text>
+            </svg>
+            <span class="w-run-dot gemini"></span>
+            <span class="w-queue-badge">+1</span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels">
+            <div>5시간</div>
+            <div>7일</div>
+          </div>
+          <!-- Claude 칸 -->
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <!-- Gemini 칸 -->
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="taskbar-tray">
+          <div>오후 11:05<br>2026-11-28</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 맨 오른쪽 -->
+    <div class="taskbar-stage">
+      <div class="stage-label">
+        <span>위치 안 2 — 위젯 맨 오른쪽</span>
+        <span class="stage-sub">기존 사용량 읽기 순서를 유지 · 협업 꺼짐 시 숨겨도 왼쪽 기준선이 움직이지 않음</span>
+      </div>
+      <div class="taskbar-mock">
+        <div class="widget-strip">
+          <div class="w-row-labels">
+            <div>5시간</div>
+            <div>7일</div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars">
+                <span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span>
+              </div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+          <div class="w-divider"></div>
+          <!-- 작업 중 칸 (맨 오른쪽) -->
+          <div class="w-active-slot working-gemini" title="Gemini 작업 중 · 3분 12초 · 대기 1개 · 지시: Claude">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-label="Gemini">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#4285F4"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">G</text>
+            </svg>
+            <span class="w-run-dot gemini"></span>
+            <span class="w-queue-badge">+1</span>
+          </div>
+        </div>
+        <div class="taskbar-tray">
+          <div>오후 11:05<br>2026-11-28</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 상태별 6종 -->
+    <h3 class="subhead">상태별 표시 (a ~ f)</h3>
+    <div class="widget-states-grid">
+
+      <!-- a) 협업 센터 꺼짐 -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">a) 협업 센터 꺼짐</span>
+          <span class="rec-badge">추천: 칸 숨김</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div>
+            <div class="stage-sub" style="margin-bottom:5px;">추천안 — 칸 숨김 (위젯 폭 절약, 노이즈 0)</div>
+            <div class="widget-strip">
+              <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+              <div class="w-ai-col">
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+                  <div class="w-val">47% <span>· 2시간</span></div>
+                </div>
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+                  <div class="w-val">74% <span>· 4일</span></div>
+                </div>
+              </div>
+              <div class="w-ai-col">
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+                  <div class="w-val">65% <span>· 3시간</span></div>
+                </div>
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span></div>
+                  <div class="w-val">82% <span>· 5일</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="stage-sub" style="margin-bottom:5px;">대안 — 흐린 빈 칸 유지 (꺼짐을 항상 인지시키고 싶을 때)</div>
+            <div class="widget-strip">
+              <div class="w-active-slot off-dim" title="협업 센터 꺼짐 · 클릭해 열기">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                  <circle cx="8" cy="8" r="5.5" stroke="#6F7480" stroke-width="1.4" stroke-dasharray="2.5 2"/>
+                </svg>
+              </div>
+              <div class="w-divider"></div>
+              <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+              <div class="w-ai-col">
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+                  <div class="w-val">47% <span>· 2시간</span></div>
+                </div>
+                <div class="w-metric-row">
+                  <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+                  <div class="w-val">74% <span>· 4일</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="state-card-desc">협업을 안 쓰는 사람은 기존 위젯을 그대로 쓰는 편이 깔끔하므로 <strong>칸 숨김</strong>을 추천합니다.</p>
+      </div>
+
+      <!-- b) 켜져 있고 쉬는 중 -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">b) 켜져 있고 쉬는 중</span>
+          <span class="stage-sub">대기 상태</span>
+        </div>
+        <div class="widget-strip">
+          <div class="w-active-slot idle" title="협업 센터 대기 중 · 폴더: Claude-Code-Usage-Monitor-main">
+            <svg width="17" height="17" viewBox="0 0 18 18" fill="none">
+              <rect x="2.5" y="4" width="13" height="10" rx="2.5" stroke="#8F929C" stroke-width="1.4"/>
+              <path d="M6 9H12" stroke="#8F929C" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span class="w-run-dot idle"></span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span></div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip-preview">
+          <span class="tooltip-tag">툴팁</span>
+          <span>협업 센터 쉬는 중 · 대기 0개 · 기본 작업자: Gemini</span>
+        </div>
+        <p class="state-card-desc">작업 중인 AI가 없으므로 중립 아이콘 + 우상단 작은 초록 점으로 "켜짐·대기"만 조용히 알립니다.</p>
+      </div>
+
+      <!-- c) Gemini 작업 중 -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">c) Gemini 작업 중</span>
+          <span class="stage-sub">정적 진행 표시</span>
+        </div>
+        <div class="widget-strip">
+          <div class="w-active-slot working-gemini" title="Gemini 작업 중 · 3분 12초 · 대기 0개 · 지시: Claude">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#4285F4"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">G</text>
+            </svg>
+            <span class="w-run-dot gemini"></span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span></div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip-preview">
+          <span class="tooltip-tag">툴팁</span>
+          <span>Gemini 작업 중 · 3분 12초 · 대기 0개 · 지시: Claude</span>
+        </div>
+        <p class="state-card-desc">위젯은 3~5초마다 다시 그려지므로 스피너 대신 <strong>색상 테두리(1.5px) + 은은한 배경 틴트 + 우상단 진행 점</strong>으로 멈춰 있어도 "작업 중"임을 분명히 구분합니다.</p>
+      </div>
+
+      <!-- d) Claude 작업 중 -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">d) Claude 작업 중</span>
+          <span class="stage-sub">계획·검토 또는 직접 작업</span>
+        </div>
+        <div class="widget-strip">
+          <div class="w-active-slot working-claude" title="Claude 검토 중 · 18초 · 대기 0개 · 작업: Gemini">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#D97757"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">C</text>
+            </svg>
+            <span class="w-run-dot claude"></span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span></div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip-preview">
+          <span class="tooltip-tag">툴팁</span>
+          <span>Claude 검토 중 · 18초 · 대기 0개 · 작업: Gemini</span>
+        </div>
+        <p class="state-card-desc">지시자(Claude)가 계획이나 검토를 수행하는 순간에는 칸의 아이콘과 테두리가 즉시 주황색 Claude로 바뀝니다.</p>
+      </div>
+
+      <!-- e) 대기 중인 작업 있음 (+2) -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">e) 대기 중인 작업 있음 (+2)</span>
+          <span class="stage-sub">우하단 숫자 배지</span>
+        </div>
+        <div class="widget-strip">
+          <div class="w-active-slot working-gemini" title="Gemini 작업 중 · 3분 12초 · 대기 2개 · 지시: Claude">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#4285F4"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="Segoe UI, Malgun Gothic, sans-serif">G</text>
+            </svg>
+            <span class="w-run-dot gemini"></span>
+            <span class="w-queue-badge">+2</span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">65% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg gemini"></span><span class="w-seg"></span></div>
+              <div class="w-val">82% <span>· 5일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip-preview">
+          <span class="tooltip-tag">툴팁</span>
+          <span>Gemini 작업 중 · 3분 12초 · 대기 2개 · 지시: Claude</span>
+        </div>
+        <p class="state-card-desc">대기 큐가 1개 이상일 때만 우하단에 밝은 알약 배지(<code>+1</code>, <code>+2</code>)를 겹쳐 표시합니다. 46px 높이를 넘지 않습니다.</p>
+      </div>
+
+      <!-- f) 다른 조합: Codex + Claude에서 Codex 작업 중 -->
+      <div class="state-card">
+        <div class="state-card-head">
+          <span class="state-card-title">f) 다른 조합 예 — Codex + Claude</span>
+          <span class="stage-sub">Codex 작업 중</span>
+        </div>
+        <div class="widget-strip">
+          <div class="w-active-slot working-codex" title="Codex 작업 중 · 1분 05초 · 대기 0개 · 지시: Claude">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <rect x="1" y="1" width="18" height="18" rx="5" fill="#F5F5F5"/>
+              <text x="10" y="13.8" text-anchor="middle" fill="#14161A" font-size="11" font-weight="800" font-family="Segoe UI, Malgun Gothic, sans-serif">X</text>
+            </svg>
+            <span class="w-run-dot codex"></span>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-row-labels"><div>5시간</div><div>7일</div></div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg codex"></span><span class="w-seg codex"></span><span class="w-seg codex"></span><span class="w-seg codex"></span><span class="w-seg"></span></div>
+              <div class="w-val">78% <span>· 3시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg codex"></span><span class="w-seg codex"></span><span class="w-seg codex"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">61% <span>· 6일</span></div>
+            </div>
+          </div>
+          <div class="w-ai-col">
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span><span class="w-seg"></span></div>
+              <div class="w-val">47% <span>· 2시간</span></div>
+            </div>
+            <div class="w-metric-row">
+              <div class="w-bars"><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg claude"></span><span class="w-seg"></span></div>
+              <div class="w-val">74% <span>· 4일</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="tooltip-preview">
+          <span class="tooltip-tag">툴팁</span>
+          <span>Codex 작업 중 · 1분 05초 · 대기 0개 · 지시: Claude</span>
+        </div>
+        <p class="state-card-desc">공통 규격(AI 키 → provider mark + 대표 색)으로 그려지므로 어떤 2개·3개 조합이든 코드 분기 없이 동일하게 동작합니다.</p>
+      </div>
+
+    </div>
+
+    <!-- 지원 AI 7종 아이콘 자리표시 -->
+    <div class="note-box">
+      <h4>지원 AI 7종 자리표시 아이콘 &amp; 위젯 컬러 규격</h4>
+      <p>시안에서는 단순 도형 + 이니셜로 표현했습니다. <strong>실제 앱에서는 각 서비스 로고(provider mark) 글꼴이 들어갑니다.</strong></p>
+      <div class="ai-palette">
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#D97757"/><text x="10" y="13.8" text-anchor="middle" fill="#FFF" font-size="11" font-weight="700">C</text></svg>
+          <strong>Claude</strong> <span class="hex">#D97757</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#F5F5F5"/><text x="10" y="13.8" text-anchor="middle" fill="#14161A" font-size="11" font-weight="800">X</text></svg>
+          <strong>Codex</strong> <span class="hex">#F5F5F5</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#4285F4"/><text x="10" y="13.8" text-anchor="middle" fill="#FFF" font-size="11" font-weight="700">G</text></svg>
+          <strong>Gemini(Antigravity)</strong> <span class="hex">#4285F4</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#F5F5F5"/><text x="10" y="13.5" text-anchor="middle" fill="#14161A" font-size="9.5" font-weight="800">Cu</text></svg>
+          <strong>Cursor</strong> <span class="hex">#F5F5F5</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#8B5CF6"/><text x="10" y="13.5" text-anchor="middle" fill="#FFF" font-size="9.5" font-weight="700">Gr</text></svg>
+          <strong>Grok</strong> <span class="hex">#8B5CF6</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#EC4899"/><text x="10" y="13.5" text-anchor="middle" fill="#FFF" font-size="9.5" font-weight="700">Co</text></svg>
+          <strong>Copilot</strong> <span class="hex">#EC4899</span>
+        </div>
+        <div class="ai-chip-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#4CAF50"/><text x="10" y="13.5" text-anchor="middle" fill="#FFF" font-size="9.5" font-weight="700">Oc</text></svg>
+          <strong>OpenCode</strong> <span class="hex">#4CAF50</span>
+        </div>
+      </div>
+      <ul style="margin-top:12px;">
+        <li><strong>위치 추천:</strong> <strong>맨 왼쪽</strong>을 추천합니다. 위젯을 훑을 때 "지금 일하는 AI"가 첫머리에 고정되어 0.5초 만에 보이고, AI를 2개에서 3개로 늘려도 아이콘 위치가 이동하지 않습니다.</li>
+        <li><strong>클릭 동작:</strong> 작업 중 칸을 클릭하면 대시보드의 "협업" 탭이 바로 열리게 연결합니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       섹션 2: 협업 탭 시안 — 안 A (헤더 알약 + 클릭 팝오버)
+       ========================================================= -->
+  <section class="section" id="sec-tab-a">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">2</span>협업 탭 안 A — 헤더 사용량 알약 + 클릭 팝오버 <span class="rec-badge">추천</span></h2>
+      <span class="example-tag">예시 · 1100×600 실제 크기 · 우상단 알약 클릭 가능</span>
+    </div>
+    <p class="section-desc">
+      오른쪽 본문 950px 전체를 대화 기록과 입력창에 내어줍니다. 사용량·모델·문제 상태는 헤더 우측의 작은 알약 두 개에 접어 두고, 필요할 때만 눌러 작은 패널을 펼칩니다.
+    </p>
+
+    <div class="window-scroller">
+      <div class="window-meta">
+        <span>대시보드 창 기본 크기: 1100 × 600px (왼쪽 메뉴 150px + 협업 본문 950px)</span>
+        <span>인터랙션: 헤더의 <strong>Claude 47% / Gemini 65%</strong> 알약 클릭, 카드의 <strong>더 보기</strong> 클릭 가능</span>
+      </div>
+
+      <div class="app-frame" id="frame-a">
+        <!-- 왼쪽 메뉴 150px -->
+        <aside class="app-sidebar">
+          <div class="sidebar-brand">Usage Monitor</div>
+          <div class="nav-item">설정</div>
+          <div class="nav-item active">협업 <span class="nav-dot"></span></div>
+          <div class="nav-item">테마 스튜디오</div>
+          <div class="nav-item">컨텍스트 메뉴</div>
+          <div class="nav-item">에셋</div>
+          <div class="nav-item">Diagnostics</div>
+        </aside>
+
+        <!-- 오른쪽 본문 950px -->
+        <main class="app-main">
+          <!-- 얇은 상단 헤더 -->
+          <header class="collab-header">
+            <div class="header-left">
+              <button class="folder-btn" type="button" title="클릭해 작업 폴더 변경 (= 새 세션)">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <path d="M2 4.2C2 3.54 2.54 3 3.2 3H6.1L7.4 4.5H12.8C13.46 4.5 14 5.04 14 5.7V11.8C14 12.46 13.46 13 12.8 13H3.2C2.54 13 2 12.46 2 11.8V4.2Z" stroke="#9AA0AC" stroke-width="1.4"/>
+                </svg>
+                <span class="folder-name">Claude-Code-Usage-Monitor-main</span>
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="#8F929C" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </button>
+              <span class="status-pill">
+                <span class="status-dot gemini"></span>
+                <strong>Gemini 작업 중</strong>
+                <span class="muted">3분째</span>
+              </span>
+              <span class="queue-text">대기 1</span>
+              <button class="stop-btn" type="button">
+                <svg width="10" height="10" viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+                멈추기
+              </button>
+            </div>
+
+            <div class="header-right">
+              <button class="usage-pill" type="button" data-pop-toggle="pop-a" title="클릭해 사용량·모델·상태 보기">
+                <span class="status-dot claude"></span>
+                <span>Claude</span>
+                <span class="pct">47%</span>
+              </button>
+              <button class="usage-pill" type="button" data-pop-toggle="pop-a" title="클릭해 사용량·모델·상태 보기">
+                <span class="status-dot gemini"></span>
+                <span>Gemini</span>
+                <span class="pct">65%</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- 클릭 시 펼쳐지는 사용량/모델 팝오버 -->
+          <div class="popover-panel hidden" id="pop-a">
+            <div class="pop-head">
+              <span class="pop-title">AI 상태 · 사용량 · 모델</span>
+              <button class="pop-close" type="button" data-pop-close="pop-a">닫기 ✕</button>
+            </div>
+
+            <div class="ai-mini-card">
+              <div class="ai-mini-top">
+                <span class="ai-mini-name">
+                  <svg width="16" height="16" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#EE8E6B"/><text x="10" y="13.8" text-anchor="middle" fill="#1F1F1F" font-size="11" font-weight="800">C</text></svg>
+                  Claude <span class="muted" style="font-weight:500; font-size:11px;">지시자</span>
+                </span>
+                <span class="health-tag ok">정상</span>
+              </div>
+              <div class="meter-row">
+                <span class="meter-label">5시간</span>
+                <div class="meter-track"><div class="meter-fill claude" style="width:47%"></div></div>
+                <span class="meter-val">47%</span>
+              </div>
+              <div class="meter-row">
+                <span class="meter-label">주간</span>
+                <div class="meter-track"><div class="meter-fill claude" style="width:74%"></div></div>
+                <span class="meter-val">74%</span>
+              </div>
+              <div class="ai-mini-foot">
+                <span>오늘 14회 · 48.2k tok</span>
+                <select class="model-select" aria-label="Claude 모델">
+                  <option>기본값 (Claude Code 설정)</option>
+                  <option>Claude Opus 5.5</option>
+                  <option>Claude Sonnet 5.5</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="ai-mini-card">
+              <div class="ai-mini-top">
+                <span class="ai-mini-name">
+                  <svg width="16" height="16" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#6A9CF7"/><text x="10" y="13.8" text-anchor="middle" fill="#14161A" font-size="11" font-weight="800">G</text></svg>
+                  Gemini <span class="muted" style="font-weight:500; font-size:11px;">작업자</span>
+                </span>
+                <span class="health-tag ok">정상 · 작업 중</span>
+              </div>
+              <div class="meter-row">
+                <span class="meter-label">5시간</span>
+                <div class="meter-track"><div class="meter-fill gemini" style="width:65%"></div></div>
+                <span class="meter-val">65%</span>
+              </div>
+              <div class="meter-row">
+                <span class="meter-label">주간</span>
+                <div class="meter-track"><div class="meter-fill gemini" style="width:82%"></div></div>
+                <span class="meter-val">82%</span>
+              </div>
+              <div class="ai-mini-foot">
+                <span>오늘 19회 · 61.5k tok</span>
+                <select class="model-select" aria-label="Gemini 모델">
+                  <option>Gemini 4 Neon (High)</option>
+                  <option>Gemini 3.8 Flash (Medium)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="pop-footer">
+              <span>협업 센터</span>
+              <span class="toggle-pill">켜짐 <span class="switch-ui"></span></span>
+            </div>
+          </div>
+
+          <!-- 대화 기록 + 하단 고정 입력창 -->
+          <div class="collab-body">
+            <div class="chat-column">
+              <div class="chat-log">
+
+                <!-- 지난 기록 구분선 -->
+                <div class="history-divider">
+                  <button class="history-collapse-btn" type="button">11월 28일까지의 작업 · 요청 3개 · 마지막: 검토 통과 ▾</button>
+                </div>
+
+                <!-- 완료된 요청 1 -->
+                <div>
+                  <div class="user-msg-row">
+                    <div class="user-bubble">
+                      협업 탭 대화창 본문 글자 크기를 13px에서 14.5px로 키우고, 줄 간격도 조금 여유 있게 맞춰줘.
+                    </div>
+                  </div>
+                  <div class="user-meta">오후 10:42 · 자동 모드</div>
+                </div>
+
+                <div class="step-group">
+                  <!-- 계획 -->
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip plan">계획</span>
+                      </div>
+                      <span class="step-stats">11초 · 1.4k tok</span>
+                    </div>
+                    <p class="step-text">
+                      본문 폰트 상수를 <code>theme.rs</code>에서 14.5pt로 올리고, <code>collab_view.rs</code>의 말풍선 패딩과 줄 간격(1.55배)을 함께 조정하도록 Gemini에게 지시합니다.
+                    </p>
+                  </div>
+
+                  <!-- 작업 -->
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name gemini">Gemini</span>
+                        <span class="step-chip work">작업</span>
+                      </div>
+                      <span class="step-stats">38초 · 3.6k tok</span>
+                    </div>
+                    <p class="step-text">
+                      대화 본문 글자 크기를 14.5px로 변경하고, 카드 내부 여백을 12×15px로 조정했습니다. 1100×600 기준 줄바꿈도 확인했습니다.
+                    </p>
+                    <div class="step-more-body hidden" id="more-a-1">
+                      • <code>src/ui/theme.rs</code>: <code>CHAT_BODY_SIZE</code>를 13.0 → 14.5로 변경, <code>CHAT_LINE_HEIGHT</code> 1.55 추가.<br>
+                      • <code>src/ui/collab_view.rs</code>: 말풍선 및 단계 카드 텍스트 렌더링에 새 상수 적용.
+                    </div>
+                    <div class="step-foot">
+                      <div class="file-chips">
+                        <span class="file-chip">src/ui/theme.rs <span class="add">+4</span> <span class="del">-2</span></span>
+                        <span class="file-chip">src/ui/collab_view.rs <span class="add">+14</span> <span class="del">-6</span></span>
+                      </div>
+                      <button class="more-btn" type="button" data-more-target="more-a-1">더 보기</button>
+                    </div>
+                  </div>
+
+                  <!-- 검토 (수정 필요) -> 수정 작업 -> 검토 통과 -->
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip review">검토</span>
+                        <span class="verdict-chip needs-fix">수정 필요</span>
+                      </div>
+                      <span class="step-stats">9초 · 1.1k tok</span>
+                    </div>
+                    <p class="step-text">
+                      본문 가독성은 좋아졌지만, 바뀐 파일 칩이 3개 이상일 때 오른쪽 끝이 살짝 잘립니다. <code>horizontal_wrapped</code>로 바꿔 주세요.
+                    </p>
+                  </div>
+
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name gemini">Gemini</span>
+                        <span class="step-chip fix">수정 작업</span>
+                      </div>
+                      <span class="step-stats">19초 · 1.8k tok</span>
+                    </div>
+                    <p class="step-text">파일 칩 영역을 자동 줄바꿈 레이아웃으로 변경했습니다.</p>
+                    <div class="step-foot">
+                      <div class="file-chips">
+                        <span class="file-chip">src/ui/collab_view.rs <span class="add">+5</span> <span class="del">-3</span></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip review">검토</span>
+                        <span class="verdict-chip pass">통과</span>
+                      </div>
+                      <span class="step-stats">7초 · 0.9k tok</span>
+                    </div>
+                    <p class="step-text">줄바꿈 처리와 잘림 없음 확인했습니다. 이번 요청을 마무리합니다.</p>
+                  </div>
+                </div>
+
+                <!-- 현재 진행 중인 요청 2 -->
+                <div>
+                  <div class="user-msg-row">
+                    <div class="user-bubble">
+                      작업 표시줄 위젯 왼쪽에 "지금 작업 중인 AI 아이콘" 칸을 추가해줘.
+                    </div>
+                  </div>
+                  <div class="user-meta">오후 11:02 · 자동 모드</div>
+                </div>
+
+                <div class="step-group">
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip plan">계획</span>
+                      </div>
+                      <span class="step-stats">10초 · 1.3k tok</span>
+                    </div>
+                    <p class="step-text">
+                      위젯 좌측에 34×34px 슬롯을 추가하고, <code>provider_mark</code>와 대표 색상으로 모든 AI 조합을 렌더링하도록 구현합니다.
+                    </p>
+                  </div>
+
+                  <!-- 실시간 작업 중 카드 -->
+                  <div class="step-card live">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="status-dot gemini"></span>
+                        <span class="ai-name gemini">Gemini</span>
+                        <span class="step-chip work">작업 중</span>
+                      </div>
+                      <span class="step-stats">3분 12초 경과</span>
+                    </div>
+                    <div class="live-trace">
+                      <div class="trace-line"><span class="trace-tag">파일 읽기</span> src/widget/bar.rs</div>
+                      <div class="trace-line"><span class="trace-tag">파일 읽기</span> src/widget/provider_mark.rs</div>
+                      <div class="trace-line now"><span class="trace-tag">수정 중</span> src/widget/bar.rs — 좌측 34px 활성 AI 슬롯 및 대기 배지 그리기</div>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- 하단 고정 프롬프트 입력창 -->
+              <div class="composer-wrap">
+                <div class="queue-strip">
+                  <span><strong>대기 1</strong> · "위젯 아이콘에 마우스 올리면 경과 시간 툴팁도 보여줘"</span>
+                  <span class="dim">끝나면 자동 시작</span>
+                </div>
+                <div class="composer-box">
+                  <textarea class="composer-input" rows="2" placeholder="무엇을 시킬까요? (Enter로 보내기 · Shift+Enter 줄바꿈)"></textarea>
+                  <div class="composer-bar">
+                    <div class="composer-controls">
+                      <div class="mode-segment" role="group" aria-label="실행 모드">
+                        <button class="mode-btn active" type="button">자동</button>
+                        <button class="mode-btn" type="button">Claude에게</button>
+                        <button class="mode-btn" type="button">Gemini에게</button>
+                      </div>
+                      <span class="role-hint">Gemini가 작업, Claude가 지시</span>
+                    </div>
+                    <button class="send-btn" type="button">보내기 ↑</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <!-- 안 A 팝오버 펼친 모습 정적 미리보기 + 설명 -->
+    <div class="popover-static-wrap">
+      <div class="popover-panel popover-static">
+        <div class="pop-head">
+          <span class="pop-title">알약 클릭 시 열리는 패널 (정적 예시)</span>
+          <span class="stage-sub">문제 상태 예시 포함</span>
+        </div>
+        <div class="ai-mini-card">
+          <div class="ai-mini-top">
+            <span class="ai-mini-name">
+              <svg width="16" height="16" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#EE8E6B"/><text x="10" y="13.8" text-anchor="middle" fill="#1F1F1F" font-size="11" font-weight="800">C</text></svg>
+              Claude <span class="muted" style="font-weight:500; font-size:11px;">지시자</span>
+            </span>
+            <span class="health-tag warn">응답 지연</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">5시간</span>
+            <div class="meter-track"><div class="meter-fill claude" style="width:47%"></div></div>
+            <span class="meter-val">47%</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">주간</span>
+            <div class="meter-track"><div class="meter-fill claude" style="width:74%"></div></div>
+            <span class="meter-val">74%</span>
+          </div>
+          <div class="ai-mini-foot">
+            <span>오늘 14회 · 48.2k tok</span>
+            <select class="model-select">
+              <option>기본값 (Claude Code 설정)</option>
+              <option>Claude Opus 5.5</option>
+              <option>Claude Sonnet 5.5</option>
+            </select>
+          </div>
+        </div>
+        <div class="ai-mini-card">
+          <div class="ai-mini-top">
+            <span class="ai-mini-name">
+              <svg width="16" height="16" viewBox="0 0 20 20"><rect x="1" y="1" width="18" height="18" rx="5" fill="#6A9CF7"/><text x="10" y="13.8" text-anchor="middle" fill="#14161A" font-size="11" font-weight="800">G</text></svg>
+              Gemini <span class="muted" style="font-weight:500; font-size:11px;">작업자</span>
+            </span>
+            <span class="health-tag ok">정상 · 작업 중</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">5시간</span>
+            <div class="meter-track"><div class="meter-fill gemini" style="width:65%"></div></div>
+            <span class="meter-val">65%</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">주간</span>
+            <div class="meter-track"><div class="meter-fill gemini" style="width:82%"></div></div>
+            <span class="meter-val">82%</span>
+          </div>
+          <div class="ai-mini-foot">
+            <span>오늘 19회 · 61.5k tok</span>
+            <select class="model-select">
+              <option>Gemini 4 Neon (High)</option>
+              <option>Gemini 3.8 Flash (Medium)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="note-box" style="margin-top:0;">
+        <h4>안 A에서 무엇이 바뀌었고, 왜 좋은가</h4>
+        <ul>
+          <li><strong>대화 기록 100% 집중:</strong> 950px 전체 폭을 대화 기록과 입력창이 씁니다. 긴 코드 경로나 바뀐 파일 칩도 여유 있게 펼쳐집니다.</li>
+          <li><strong>세션 탭 제거:</strong> 헤더의 폴더 버튼 하나로 작업 폴더를 바꾸면 곧바로 새 세션으로 전환됩니다.</li>
+          <li><strong>조용한 상태 감시:</strong> 평소엔 헤더의 작은 알약 두 개(<code>● Claude 47%</code> · <code>● Gemini 65%</code>)만 보입니다. 한쪽 AI에 오류·한도 임박이 생기면 해당 알약의 점이 주황/빨강으로 바뀌어 바로 알아챌 수 있습니다.</li>
+          <li><strong>보내기 단축키 변경 제안:</strong> 지금 앱은 <code>Ctrl+Enter</code>로 보내지만, 채팅형 입력에 맞춰 보내기 키를 <code>Enter</code>로 바꾸고 <code>Shift+Enter</code>를 줄바꿈으로 하는 것을 제안합니다.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       섹션 3: 협업 탭 시안 — 안 B (오른쪽 220px 접이식 사이드 패널)
+       ========================================================= -->
+  <section class="section" id="sec-tab-b">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">3</span>협업 탭 안 B — 오른쪽 좁은 사이드 패널 (220px, 접기 가능)</h2>
+      <span class="example-tag">예시 · 1100×600 실제 크기 · 우상단 패널 접기 가능</span>
+    </div>
+    <p class="section-desc">
+      두 AI의 사용량·모델·문제 상태를 별도 클릭 없이 항상 곁눈질로 보고 싶을 때를 위한 대안입니다. 오른쪽에 220px 좁은 패널을 두고, 원하면 버튼으로 접을 수 있습니다.
+    </p>
+
+    <div class="window-scroller">
+      <div class="window-meta">
+        <span>대시보드 창 기본 크기: 1100 × 600px (왼쪽 메뉴 150px + 대화 730px + 우측 패널 220px)</span>
+        <span>인터랙션: 헤더 우측 <strong>AI 상태 접기/펼치기</strong> 버튼 클릭 가능</span>
+      </div>
+
+      <div class="app-frame" id="frame-b">
+        <!-- 왼쪽 메뉴 150px -->
+        <aside class="app-sidebar">
+          <div class="sidebar-brand">Usage Monitor</div>
+          <div class="nav-item">설정</div>
+          <div class="nav-item active">협업 <span class="nav-dot"></span></div>
+          <div class="nav-item">테마 스튜디오</div>
+          <div class="nav-item">컨텍스트 메뉴</div>
+          <div class="nav-item">에셋</div>
+          <div class="nav-item">Diagnostics</div>
+        </aside>
+
+        <!-- 오른쪽 본문 950px -->
+        <main class="app-main">
+          <header class="collab-header">
+            <div class="header-left">
+              <button class="folder-btn" type="button">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                  <path d="M2 4.2C2 3.54 2.54 3 3.2 3H6.1L7.4 4.5H12.8C13.46 4.5 14 5.04 14 5.7V11.8C14 12.46 13.46 13 12.8 13H3.2C2.54 13 2 12.46 2 11.8V4.2Z" stroke="#9AA0AC" stroke-width="1.4"/>
+                </svg>
+                <span class="folder-name">Claude-Code-Usage-Monitor-main</span>
+                <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M3 4.5L6 7.5L9 4.5" stroke="#8F929C" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </button>
+              <span class="status-pill">
+                <span class="status-dot gemini"></span>
+                <strong>Gemini 작업 중</strong>
+                <span class="muted">3분째</span>
+              </span>
+              <span class="queue-text">대기 1</span>
+              <button class="stop-btn" type="button">
+                <svg width="10" height="10" viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor"/></svg>
+                멈추기
+              </button>
+            </div>
+
+            <div class="header-right">
+              <button class="panel-toggle-btn" type="button" id="btn-toggle-rp">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                  <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4"/>
+                  <line x1="10" y1="2.5" x2="10" y2="13.5" stroke="currentColor" stroke-width="1.4"/>
+                </svg>
+                <span id="rp-toggle-label">AI 상태 접기</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="collab-body">
+            <!-- 대화 영역 (730px) -->
+            <div class="chat-column">
+              <div class="chat-log">
+                <div class="history-divider">
+                  <button class="history-collapse-btn" type="button">11월 28일까지의 작업 · 요청 3개 · 마지막: 검토 통과 ▾</button>
+                </div>
+
+                <div>
+                  <div class="user-msg-row">
+                    <div class="user-bubble">
+                      협업 탭 대화창 본문 글자 크기를 13px에서 14.5px로 키우고, 줄 간격도 조금 여유 있게 맞춰줘.
+                    </div>
+                  </div>
+                  <div class="user-meta">오후 10:42 · 자동 모드</div>
+                </div>
+
+                <div class="step-group">
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip plan">계획</span>
+                      </div>
+                      <span class="step-stats">11초 · 1.4k tok</span>
+                    </div>
+                    <p class="step-text">
+                      <code>theme.rs</code> 폰트 크기와 <code>collab_view.rs</code> 줄 간격을 함께 조정합니다.
+                    </p>
+                  </div>
+
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name gemini">Gemini</span>
+                        <span class="step-chip work">작업</span>
+                      </div>
+                      <span class="step-stats">38초 · 3.6k tok</span>
+                    </div>
+                    <p class="step-text">본문 14.5px 및 줄 간격 1.55배 반영 완료했습니다.</p>
+                    <div class="step-foot">
+                      <div class="file-chips">
+                        <span class="file-chip">src/ui/theme.rs <span class="add">+4</span> <span class="del">-2</span></span>
+                        <span class="file-chip">src/ui/collab_view.rs <span class="add">+14</span> <span class="del">-6</span></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="step-card">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="ai-name claude">Claude</span>
+                        <span class="step-chip review">검토</span>
+                        <span class="verdict-chip pass">통과</span>
+                      </div>
+                      <span class="step-stats">7초 · 0.9k tok</span>
+                    </div>
+                    <p class="step-text">글자 잘림 없음 확인했습니다.</p>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="user-msg-row">
+                    <div class="user-bubble">
+                      작업 표시줄 위젯 왼쪽에 "지금 작업 중인 AI 아이콘" 칸을 추가해줘.
+                    </div>
+                  </div>
+                  <div class="user-meta">오후 11:02 · 자동 모드</div>
+                </div>
+
+                <div class="step-group">
+                  <div class="step-card live">
+                    <div class="step-head">
+                      <div class="step-who">
+                        <span class="status-dot gemini"></span>
+                        <span class="ai-name gemini">Gemini</span>
+                        <span class="step-chip work">작업 중</span>
+                      </div>
+                      <span class="step-stats">3분 12초 경과</span>
+                    </div>
+                    <div class="live-trace">
+                      <div class="trace-line"><span class="trace-tag">파일 읽기</span> src/widget/bar.rs</div>
+                      <div class="trace-line now"><span class="trace-tag">수정 중</span> src/widget/bar.rs — 활성 AI 슬롯 렌더링</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 하단 고정 입력창 -->
+              <div class="composer-wrap">
+                <div class="composer-box">
+                  <textarea class="composer-input" rows="2" placeholder="무엇을 시킬까요?"></textarea>
+                  <div class="composer-bar">
+                    <div class="composer-controls">
+                      <div class="mode-segment">
+                        <button class="mode-btn active" type="button">자동</button>
+                        <button class="mode-btn" type="button">Claude에게</button>
+                        <button class="mode-btn" type="button">Gemini에게</button>
+                      </div>
+                      <span class="role-hint">Gemini 작업 · Claude 지시</span>
+                    </div>
+                    <button class="send-btn" type="button">보내기 ↑</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 오른쪽 220px 사이드 패널 -->
+            <aside class="right-panel" id="right-panel-b">
+              <div class="rp-title">
+                <span>AI 사용량 · 모델</span>
+                <span class="toggle-pill">켜짐</span>
+              </div>
+
+              <div class="rp-card">
+                <div class="rp-card-head">
+                  <span style="display:flex; align-items:center; gap:6px;">
+                    <span class="status-dot claude"></span> Claude
+                  </span>
+                  <span class="health-tag ok">지시</span>
+                </div>
+                <div class="meter-row" style="margin-bottom:2px;">
+                  <span class="meter-label">5시간</span>
+                  <div class="meter-track"><div class="meter-fill claude" style="width:47%"></div></div>
+                  <span class="meter-val">47%</span>
+                </div>
+                <div class="meter-row" style="margin-bottom:2px;">
+                  <span class="meter-label">주간</span>
+                  <div class="meter-track"><div class="meter-fill claude" style="width:74%"></div></div>
+                  <span class="meter-val">74%</span>
+                </div>
+                <div class="rp-stat-line"><span>오늘</span><span>14회 · 48.2k</span></div>
+                <select class="rp-model-select" aria-label="Claude 모델">
+                  <option>기본값 (Claude Code 설정)</option>
+                  <option>Claude Opus 5.5</option>
+                  <option>Claude Sonnet 5.5</option>
+                </select>
+              </div>
+
+              <div class="rp-card" style="border-color:rgba(106,156,247,0.45);">
+                <div class="rp-card-head">
+                  <span style="display:flex; align-items:center; gap:6px;">
+                    <span class="status-dot gemini"></span> Gemini
+                  </span>
+                  <span class="health-tag ok">작업 중</span>
+                </div>
+                <div class="meter-row" style="margin-bottom:2px;">
+                  <span class="meter-label">5시간</span>
+                  <div class="meter-track"><div class="meter-fill gemini" style="width:65%"></div></div>
+                  <span class="meter-val">65%</span>
+                </div>
+                <div class="meter-row" style="margin-bottom:2px;">
+                  <span class="meter-label">주간</span>
+                  <div class="meter-track"><div class="meter-fill gemini" style="width:82%"></div></div>
+                  <span class="meter-val">82%</span>
+                </div>
+                <div class="rp-stat-line"><span>오늘</span><span>19회 · 61.5k</span></div>
+                <select class="rp-model-select" aria-label="Gemini 모델">
+                  <option>Gemini 4 Neon (High)</option>
+                  <option>Gemini 3.8 Flash (Medium)</option>
+                </select>
+              </div>
+
+              <div style="margin-top:auto; font-size:11px; color:var(--text-dim); line-height:1.5; padding:2px;">
+                남은 사용량이 더 많은 쪽이 작업자예요. 차이가 10%p 이상일 때만 바뀌고, 한쪽이 5% 아래면 다른 쪽이 혼자 처리해요.
+              </div>
+            </aside>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <h4>안 A vs 안 B 비교 — 왜 안 A를 추천하는가</h4>
+      <ul>
+        <li><strong>안 A 추천 이유:</strong> 대시보드 기본 폭 1100px에서 왼쪽 메뉴(150px)를 빼면 950px입니다. 안 B처럼 오른쪽에 220px 패널을 고정하면 대화 영역이 730px로 좁아지고, "사용량과 설정이 시선을 뺏는다"는 기존 문제가 절반쯤 남습니다.</li>
+        <li><strong>정보 손실 없음:</strong> 안 A도 헤더 알약에 핵심 숫자(<code>47%</code>, <code>65%</code>)와 상태 점이 항상 떠 있고, 위젯에도 사용량이 이미 보입니다. 모델 변경처럼 가끔 하는 조작만 클릭해서 여는 편이 토스식 단순함에 훨씬 가깝습니다.</li>
+        <li><strong>안 B가 유리한 경우:</strong> 모델을 자주 바꾸거나 오늘 토큰 소모를 매 턴마다 눈으로 확인하고 싶은 사용자라면, 안 B를 기본 접힘 상태로 제공하거나 설정에서 고정 모드로 고를 수 있게 확장할 수 있습니다.</li>
+      </ul>
+    </div>
+
+    <!-- 상태별 미니 화면 3종 -->
+    <h3 class="subhead">협업 탭 상태별 화면 (꺼짐 / 폴더 미선택 / 빈 대화)</h3>
+    <div class="mini-states-grid">
+
+      <!-- 1) 센터 꺼짐 -->
+      <div class="mini-screen">
+        <div class="mini-bar">
+          <span>협업</span>
+          <span>꺼짐</span>
+        </div>
+        <div class="mini-center">
+          <div class="mini-icon-circle">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <path d="M10 3V10" stroke="#8F929C" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M5.8 5.6A6.5 6.5 0 1 0 14.2 5.6" stroke="#8F929C" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <h4 class="mini-h">협업 센터가 꺼져 있어요</h4>
+          <p class="mini-p">켜면 입력창 하나로 두 AI에게 계획·작업·검토를 맡길 수 있어요.</p>
+          <button class="primary-btn" type="button">협업 센터 켜기</button>
+        </div>
+      </div>
+
+      <!-- 2) 작업 폴더 안 고름 -->
+      <div class="mini-screen">
+        <div class="mini-bar">
+          <span>작업 폴더 없음</span>
+          <span>Claude 47% · Gemini 65%</span>
+        </div>
+        <div class="mini-center">
+          <div class="mini-icon-circle">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <path d="M2.5 5.5C2.5 4.67 3.17 4 4 4H7.6L9.2 5.8H16C16.83 5.8 17.5 6.47 17.5 7.3V14.5C17.5 15.33 16.83 16 16 16H4C3.17 16 2.5 15.33 2.5 14.5V5.5Z" stroke="#6A9CF7" stroke-width="1.6"/>
+            </svg>
+          </div>
+          <h4 class="mini-h">어느 폴더에서 작업할까요?</h4>
+          <p class="mini-p">폴더를 고르면 이전 작업 기록도 함께 불러와요.</p>
+          <button class="primary-btn" type="button">작업 폴더 고르기</button>
+          <div class="recent-links">
+            <div class="recent-item">최근 · Claude-Code-Usage-Monitor-main</div>
+            <div class="recent-item">최근 · desktop-notes-rs</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3) 대화 없음 -->
+      <div class="mini-screen">
+        <div class="mini-bar">
+          <span>Claude-Code-Usage-Monitor-main ▾</span>
+          <span>쉬는 중</span>
+        </div>
+        <div class="mini-center">
+          <h4 class="mini-h">무엇부터 시작할까요?</h4>
+          <p class="mini-p">이 폴더에 저장된 협업 기록이 아직 없어요. 아래 입력창에 바로 요청해 보세요.</p>
+          <div class="prompt-chips">
+            <span class="prompt-chip">"위젯 글자 크기 키워줘"</span>
+            <span class="prompt-chip">"최근 바뀐 코드 검토해줘"</span>
+          </div>
+        </div>
+        <div style="padding:8px 12px; border-top:1px solid var(--border-subtle); background:#23262C; font-size:11.5px; color:#7D818C;">
+          무엇을 시킬까요?
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- =========================================================
+       섹션 4: 프로젝트 폴더의 작업 기록 (.collab/history.jsonl)
+       ========================================================= -->
+  <section class="section" id="sec-history">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">4</span>프로젝트 폴더의 작업 기록 (<code>.collab/history.jsonl</code>)</h2>
+      <span class="example-tag">예시 · 지난 기록 펼치기 클릭 가능</span>
+    </div>
+    <p class="section-desc">
+      작업이 끝날 때마다 프로젝트 폴더 안의 <code>.collab/history.jsonl</code>에 한 줄씩 기록합니다. 다음에 그 폴더를 열면 자동으로 읽어 대화 기록 맨 위에 보여 주어 어디까지 작업했는지 바로 이어갈 수 있습니다.
+    </p>
+
+    <div class="history-demo-frame">
+      <!-- 상단 1회성 안내 배너 (닫기 가능) -->
+      <div class="gitignore-banner" id="gitignore-banner">
+        <span>
+          기록은 이 폴더의 <code>.collab/history.jsonl</code> 에 저장돼요.
+          git에 올리지 않으려면 <code>.gitignore</code>에 <code>.collab/</code> 을 추가하세요.
+        </span>
+        <div class="banner-actions">
+          <button class="ghost-btn" type="button" id="btn-copy-ignore">.gitignore 줄 복사</button>
+          <button class="pop-close" type="button" id="btn-close-banner" title="다시 보지 않기">✕</button>
+        </div>
+      </div>
+
+      <div class="history-demo-body">
+        <!-- 추천 방식: 지난 기록 요약 접기 카드 -->
+        <div class="past-summary-card">
+          <div class="past-summary-left">
+            <span class="past-summary-title">이전 작업 기록 불러옴 · 요청 3개</span>
+            <span class="past-summary-sub">마지막 작업: "대화창 글자 크기 키우기" · <span style="color:var(--success); font-weight:700;">검토 통과</span> · 11월 28일 오후 10:44</span>
+          </div>
+          <button class="ghost-btn" type="button" id="btn-toggle-past">지난 기록 펼치기 ▾</button>
+        </div>
+
+        <!-- 펼쳤을 때 보이는 흐린 지난 기록 -->
+        <div class="past-expanded hidden" id="past-records">
+          <div class="step-card past">
+            <div class="step-head">
+              <div class="step-who">
+                <span class="muted">요청 #1 · 11월 27일 21:10</span>
+                <span class="verdict-chip pass">검토 통과</span>
+              </div>
+              <span class="step-stats">총 54초 · 파일 2개</span>
+            </div>
+            <p class="step-text"><strong>"위젯 5시간/7일 막대 색상 대비 높이기"</strong> — Gemini 작업 → Claude 검토 통과 (<code>src/widget/theme.rs</code> 외 1개)</p>
+          </div>
+          <div class="step-card past">
+            <div class="step-head">
+              <div class="step-who">
+                <span class="muted">요청 #2 · 11월 28일 19:20</span>
+                <span class="verdict-chip pass">검토 통과</span>
+              </div>
+              <span class="step-stats">총 1분 18초 · 파일 1개</span>
+            </div>
+            <p class="step-text"><strong>"협업 탭 상단 세션 탭 제거 준비"</strong> — Gemini 작업 → Claude 검토 통과 (<code>src/ui/collab_view.rs</code>)</p>
+          </div>
+          <div class="step-card past">
+            <div class="step-head">
+              <div class="step-who">
+                <span class="muted">요청 #3 · 11월 28일 22:42</span>
+                <span class="verdict-chip pass">검토 통과</span>
+              </div>
+              <span class="step-stats">총 1분 24초 · 파일 2개</span>
+            </div>
+            <p class="step-text"><strong>"대화창 글자 크기 키우기"</strong> — Gemini 작업 → 수정 1회 → Claude 검토 통과 (<code>theme.rs</code>, <code>collab_view.rs</code>)</p>
+          </div>
+        </div>
+
+        <!-- 지난 기록과 이번 세션 사이의 구분선 -->
+        <div class="history-divider">
+          <span>11월 28일까지의 작업 · 요청 3개 · 마지막: 검토 통과</span>
+        </div>
+
+        <!-- 이번 세션 시작 -->
+        <div>
+          <div class="user-msg-row">
+            <div class="user-bubble">
+              지난번에 글자 크기 맞춘 이어서, 이제 위젯 왼쪽에 작업 중 AI 아이콘 칸 추가해줘.
+            </div>
+          </div>
+          <div class="user-meta">이번 세션 · 오후 11:02</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note-box">
+      <h4>지난 기록 표시 방식 &amp; <code>.gitignore</code> 안내 위치 추천</h4>
+      <ul>
+        <li><strong>표시 방식 추천 — 요약 접기 + 펼치면 흐리게(68% 투명도):</strong> 폴더를 열었을 때 옛날 대화 30개가 화면을 꽉 채우면 스크롤이 길어집니다. 기본은 <strong>요약 카드 1줄(요청 수 + 마지막 작업 제목 + 검토 결과) + 구분선</strong>만 보여 주어 "어디까지 했는지" 1초 만에 파악하고, 클릭하면 흐린 톤으로 지난 기록을 훑어볼 수 있게 하는 방식을 추천합니다.</li>
+        <li><strong><code>.gitignore</code> 안내 위치:</strong> ① 해당 폴더에 <code>.collab/</code>가 처음 생겼거나 <code>.gitignore</code>에 아직 없을 때만 대화창 맨 위에 얇은 1줄 배너로 표시(닫기 ✕ 가능)하고, ② 헤더의 폴더 메뉴를 눌렀을 때도 하단에 작게 <code>저장 위치: .collab/history.jsonl</code>를 상시 안내합니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       섹션 5: 개발 메모 (.collab/history.jsonl 스키마)
+       ========================================================= -->
+  <section class="section" id="sec-dev">
+    <div class="section-head">
+      <h2 class="section-title"><span class="section-num">5</span>개발 메모 — <code>.collab/history.jsonl</code> 형식</h2>
+      <span class="example-tag">Rust egui 구현 참고</span>
+    </div>
+    <p class="section-desc">
+      JSON Lines(줄당 요청 1개)로 append-only 저장합니다. 한 줄이 깨져도 나머지 기록을 읽을 수 있고, 폴더를 열 때 끝에서 최근 N줄(예: 50개)만 읽어 빠르게 복원합니다.
+    </p>
+
+    <div class="spec-table-wrap">
+      <table class="spec-table">
+        <thead>
+          <tr>
+            <th style="width:170px;">필드</th>
+            <th style="width:150px;">타입</th>
+            <th>설명</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>v</code></td>
+            <td><code>integer</code></td>
+            <td>스키마 버전 (초기값 <code>1</code>). 추후 필드 추가 시 하위 호환 판별용.</td>
+          </tr>
+          <tr>
+            <td><code>id</code></td>
+            <td><code>string</code></td>
+            <td>요청 고유 ID (예: <code>"req_20261128_224210"</code>).</td>
+          </tr>
+          <tr>
+            <td><code>ts_start</code> / <code>ts_end</code></td>
+            <td><code>string (ISO 8601)</code></td>
+            <td>요청 시작·완료 시각(로컬 오프셋 포함). 구분선 날짜 계산에 사용.</td>
+          </tr>
+          <tr>
+            <td><code>mode</code></td>
+            <td><code>string</code></td>
+            <td>사용자 선택 모드: <code>"auto"</code> | <code>"claude"</code> | <code>"gemini"</code> 등 AI 키.</td>
+          </tr>
+          <tr>
+            <td><code>director</code> / <code>worker</code></td>
+            <td><code>string | null</code></td>
+            <td>지시자·작업자 엔진 AI 키 (<code>"claude"</code>, <code>"gemini"</code>, <code>"codex"</code>, <code>"cursor"</code>, <code>"grok"</code>, <code>"copilot"</code>, <code>"opencode"</code>; 단독 처리 시 <code>director</code>는 <code>null</code>).<br>※ AI 키는 엔진 키를 씁니다. Gemini는 <code>"gemini"</code>이며 위젯 쪽 provider 키 <code>"antigravity"</code>와 다릅니다.</td>
+          </tr>
+          <tr>
+            <td><code>prompt</code></td>
+            <td><code>string</code></td>
+            <td>사용자가 입력한 요청 원문.</td>
+          </tr>
+          <tr>
+            <td><code>steps[]</code></td>
+            <td><code>array&lt;object&gt;</code></td>
+            <td>단계별 실행 기록. 각 원소: <code>kind</code>(<code>"plan"</code>|<code>"work"</code>|<code>"review"</code>), <code>round</code>(정수, 기본 <code>0</code> · 수정 라운드는 <code>kind: "work"</code> + <code>round: 1</code>로 표현), <code>ai</code>(엔진 AI 키), <code>model</code>, <code>summary</code>(짧은 요약), <code>body</code>(접히는 전체 답), <code>verdict</code>(<code>"pass"</code>|<code>"revise"</code>|<code>null</code>), <code>duration_ms</code>, <code>tokens</code>(엔진의 가중 토큰 합계 1개).</td>
+          </tr>
+          <tr>
+            <td><code>changed_files[]</code></td>
+            <td><code>array&lt;object&gt;</code></td>
+            <td>바뀐 파일 목록. 각 원소: <code>path</code>(폴더 기준 상대 경로), <code>added</code>(int), <code>removed</code>(int).<br>※ <code>added</code>/<code>removed</code> 줄 수는 엔진이 <code>git diff --numstat</code>으로 계산해야 함(지금은 파일 경로만 기록).</td>
+          </tr>
+          <tr>
+            <td><code>status</code></td>
+            <td><code>string</code></td>
+            <td>최종 상태: <code>"passed"</code> | <code>"revise"</code> | <code>"stopped"</code> | <code>"failed"</code>.</td>
+          </tr>
+          <tr>
+            <td><code>error</code></td>
+            <td><code>string | null</code></td>
+            <td>실패·중단 시 사용자에게 보여 줄 1줄 사유 (정상 완료 시 <code>null</code>).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <pre class="json-sample">// 실제 파일에는 줄바꿈 없이 1줄(JSONL)로 저장됩니다 (가독성 위해 들여쓰기 예시)
+{
+  "v": 1,
+  "id": "req_20261128_224210",
+  "ts_start": "2026-11-28T22:42:10+09:00",
+  "ts_end": "2026-11-28T22:43:34+09:00",
+  "mode": "auto",
+  "director": "claude",
+  "worker": "gemini",
+  "prompt": "협업 탭 대화창 본문 글자 크기를 13px에서 14.5px로 키우고, 줄 간격도 조금 여유 있게 맞춰줘.",
+  "steps": [
+    { "kind": "plan", "round": 0, "ai": "claude", "model": "claude-opus-5-5", "summary": "theme.rs와 collab_view.rs 수정 계획", "body": "...", "verdict": null, "duration_ms": 11000, "tokens": 1400 },
+    { "kind": "work", "round": 0, "ai": "gemini", "model": "gemini-4-neon-high", "summary": "본문 14.5px 및 줄 간격 1.55배 적용", "body": "...", "verdict": null, "duration_ms": 38000, "tokens": 3600 },
+    { "kind": "review", "round": 0, "ai": "claude", "model": "claude-opus-5-5", "summary": "파일 칩 3개 이상일 때 줄바꿈 필요", "body": "...", "verdict": "revise", "duration_ms": 9000, "tokens": 1100 },
+    { "kind": "work", "round": 1, "ai": "gemini", "model": "gemini-4-neon-high", "summary": "파일 칩 영역 자동 줄바꿈 레이아웃 적용", "body": "...", "verdict": null, "duration_ms": 19000, "tokens": 1800 },
+    { "kind": "review", "round": 1, "ai": "claude", "model": "claude-opus-5-5", "summary": "줄바꿈 처리 및 잘림 없음 확인", "body": "...", "verdict": "pass", "duration_ms": 7000, "tokens": 900 }
+  ],
+  "changed_files": [
+    { "path": "src/ui/theme.rs", "added": 4, "removed": 2 },
+    { "path": "src/ui/collab_view.rs", "added": 19, "removed": 9 }
+  ],
+  "status": "passed",
+  "error": null
+}</pre>
+  </section>
+
+  <!-- =========================================================
+       추천 조합 한 단락
+       ========================================================= -->
+  <section class="section" id="sec-rec" style="margin-bottom:0;">
+    <div class="final-rec">
+      <h3>추천 조합</h3>
+      <p>
+        <strong>위젯은 맨 왼쪽에 34×34px "작업 중" 칸</strong>을 두고(협업 센터 꺼짐 시 <strong>칸 숨김</strong>, 작업 중일 때는 3~5초 폴링을 고려해 정적 컬러 테두리·진행 점·우하단 <code>+N</code> 대기 배지로 표시),
+        <strong>협업 탭은 안 A(헤더 우측 사용량 알약 2개 + 클릭 팝오버)</strong>로 950px 전체를 대화 기록과 하단 고정 입력창에 집중시키는 구성을 추천합니다.
+        <strong>프로젝트 기록(<code>.collab/history.jsonl</code>)</strong>은 폴더를 열 때 <strong>구분선 + 기본 접힘 요약 카드(마지막 작업 제목과 검토 결과 1줄 노출, 클릭 시 흐린 톤으로 펼침)</strong>로 띄우고, <code>.gitignore</code> 안내는 해당 폴더에 아직 설정이 없을 때만 상단 1줄 배너로 조용히 보여 주는 것이 가장 단순하면서도 필요한 정보를 하나도 놓치지 않습니다.
+      </p>
+    </div>
+  </section>
+
+</div>
+
+<script>
+  // 안 A 팝오버 토글
+  document.querySelectorAll('[data-pop-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-pop-toggle');
+      var el = document.getElementById(id);
+      if (!el) return;
+      var willOpen = el.classList.contains('hidden');
+      el.classList.toggle('hidden');
+      document.querySelectorAll('[data-pop-toggle="' + id + '"]').forEach(function (b) {
+        b.classList.toggle('open', willOpen);
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-pop-close]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.getAttribute('data-pop-close');
+      var el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+      document.querySelectorAll('[data-pop-toggle="' + id + '"]').forEach(function (b) {
+        b.classList.remove('open');
+      });
+    });
+  });
+
+  // 긴 답 더 보기 토글
+  document.querySelectorAll('[data-more-target]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-more-target'));
+      if (!target) return;
+      var hidden = target.classList.toggle('hidden');
+      btn.textContent = hidden ? '더 보기' : '접기';
+    });
+  });
+
+  // 안 B 오른쪽 패널 접기/펼치기
+  var rpBtn = document.getElementById('btn-toggle-rp');
+  var rpEl = document.getElementById('right-panel-b');
+  var rpLabel = document.getElementById('rp-toggle-label');
+  if (rpBtn && rpEl && rpLabel) {
+    rpBtn.addEventListener('click', function () {
+      var collapsed = rpEl.classList.toggle('collapsed');
+      rpLabel.textContent = collapsed ? 'AI 상태 펼치기' : 'AI 상태 접기';
+    });
+  }
+
+  // 모드 세그먼트 선택 시연
+  document.querySelectorAll('.mode-segment').forEach(function (seg) {
+    seg.querySelectorAll('.mode-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        seg.querySelectorAll('.mode-btn').forEach(function (x) { x.classList.remove('active'); });
+        b.classList.add('active');
+      });
+    });
+  });
+
+  // 섹션 4 지난 기록 펼치기/접기
+  var pastBtn = document.getElementById('btn-toggle-past');
+  var pastBox = document.getElementById('past-records');
+  if (pastBtn && pastBox) {
+    pastBtn.addEventListener('click', function () {
+      var hidden = pastBox.classList.toggle('hidden');
+      pastBtn.textContent = hidden ? '지난 기록 펼치기 ▾' : '지난 기록 접기 ▴';
+    });
+  }
+
+  // .gitignore 배너 닫기 & 복사 시연
+  var closeBanner = document.getElementById('btn-close-banner');
+  var banner = document.getElementById('gitignore-banner');
+  if (closeBanner && banner) {
+    closeBanner.addEventListener('click', function () {
+      banner.style.display = 'none';
+    });
+  }
+  var copyBtn = document.getElementById('btn-copy-ignore');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText('.collab/').catch(function () {});
+      }
+      copyBtn.textContent = '복사됨 (.collab/)';
+      setTimeout(function () { copyBtn.textContent = '.gitignore 줄 복사'; }, 1600);
+    });
+  }
+</script>
+</body>
+</html>

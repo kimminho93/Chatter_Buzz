@@ -18,6 +18,10 @@ var parseVerdict = engine.parseVerdict;
 var parseHandoff = engine.parseHandoff;
 var snapshotFiles = engine.snapshotFiles;
 var changedSince = engine.changedSince;
+var readHistory = engine.readHistory;
+var historySummary = engine.historySummary;
+var gitignoreCovers = engine.gitignoreCovers;
+var appendHistory = engine.appendHistory;
 
 var failures = 0;
 function ok(cond, msg) {
@@ -29,7 +33,7 @@ var BOTH = { claude: true, gemini: true };
 
 console.log('모듈 불러오기');
 ok(!fs.existsSync(path.join(DATA, 'connection.json')), 'require 시 서버를 띄우지 않고 connection.json도 만들지 않는다');
-ok(typeof pickRoles === 'function' && typeof parseVerdict === 'function' && typeof parseHandoff === 'function' && typeof snapshotFiles === 'function' && typeof changedSince === 'function', 'pickRoles, parseVerdict, parseHandoff, snapshotFiles, changedSince가 내보내진다');
+ok(typeof pickRoles === 'function' && typeof parseVerdict === 'function' && typeof parseHandoff === 'function' && typeof snapshotFiles === 'function' && typeof changedSince === 'function' && typeof readHistory === 'function' && typeof historySummary === 'function' && typeof gitignoreCovers === 'function' && typeof appendHistory === 'function', '역할·파일·기록 함수가 모두 내보내진다');
 
 console.log('pickRoles — 여유 비교');
 var r1 = pickRoles({ fresh: true, claude: { headroom: 59 }, gemini: { headroom: 68 } }, '', BOTH);
@@ -126,6 +130,86 @@ try {
   ok(diff2.indexOf('b.js') >= 0 && diff2.indexOf('missing.js') >= 0 && diff2.indexOf('a.js') < 0 && diff2.length === 2, '파일이 지워지거나 새로 생겨도 changed로 잡힌다');
 } finally {
   fs.rmSync(WS, { recursive: true, force: true });
+}
+
+console.log('readHistory / historySummary / appendHistory');
+var HIST_WS = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-history-test-'));
+try {
+  ok(readHistory(HIST_WS).length === 0, '기록 파일이 없으면 빈 배열을 돌려준다');
+  ok(historySummary([]) === null, '빈 기록의 historySummary는 null이다');
+
+  var longReply = new Array(40051).join('a');
+  appendHistory(HIST_WS, {
+    id: 'j1', at: 1000, ended: 1200, thread: 't1', from: 'user',
+    prompt: '첫 번째 요청', target: 'auto', status: 'done', phase: 'work',
+    agent: 'gemini', reply: longReply, workspace: HIST_WS, files: []
+  });
+  appendHistory(HIST_WS, {
+    id: 'j2', at: 2000, ended: 2100, thread: 't2', from: 'user',
+    prompt: '두 번째 사용자 요청', target: 'auto', status: 'done', role: 'director', phase: 'plan',
+    agent: 'claude', reply: '계획입니다', workspace: HIST_WS, files: []
+  });
+  appendHistory(HIST_WS, {
+    id: 'j3', at: 2200, ended: 2400, thread: 't2', parent: 'j2', from: 'claude',
+    prompt: '두 번째 사용자 요청', target: 'auto', status: 'done', role: 'worker', phase: 'work',
+    agent: 'gemini', reply: '작업했습니다', workspace: HIST_WS, files: ['a.js']
+  });
+  appendHistory(HIST_WS, {
+    id: 'j4', at: 2500, ended: 2700, thread: 't2', parent: 'j3', from: 'gemini',
+    prompt: '두 번째 사용자 요청', target: 'auto', status: 'done', role: 'director', phase: 'review', verdict: 'pass',
+    agent: 'claude', reply: '잘 됐습니다.\n판정: 통과', workspace: HIST_WS, files: []
+  });
+
+  var hist = readHistory(HIST_WS);
+  ok(hist.length === 4, '기록 4줄을 순서대로 읽는다');
+  ok(hist[0].v === 1 && !('workspace' in hist[0]), '기록에 v:1이 들어가고 workspace 경로는 저장하지 않는다');
+  ok(hist[0].reply.length === 40005 && hist[0].reply.slice(-5) === '…(생략)', '40000자가 넘는 reply는 잘라서 …(생략)을 붙인다');
+
+  var hist3 = readHistory(HIST_WS, 3);
+  ok(hist3.length === 3 && hist3[0].id === 'j2' && hist3[2].id === 'j4', 'limit=3이면 끝에서 최근 3개만 돌려준다');
+
+  var histPath = path.join(HIST_WS, '.collab', 'history.jsonl');
+  fs.appendFileSync(histPath, '{broken json line\nnot-json\n');
+  var histWithBroken = readHistory(HIST_WS);
+  ok(histWithBroken.length === 4, '깨진 줄이 섞여 있어도 건너뛰고 정상 기록만 읽는다');
+
+  var sum = historySummary(histWithBroken);
+  ok(sum && sum.count === 2, 'historySummary는 서로 다른 thread 수(2)를 센다');
+  ok(sum && sum.last && sum.last.prompt === '두 번째 사용자 요청', 'last.prompt는 두 번째 thread의 사용자 요청이다');
+  ok(sum && sum.last && sum.last.verdict === 'pass' && sum.last.status === 'done', 'last.verdict는 pass, last.status는 done이다');
+  ok(sum && sum.since === 1000 && sum.last.at === 2700, 'since는 첫 job의 at, last.at는 마지막 job의 종료 시각이다');
+} finally {
+  fs.rmSync(HIST_WS, { recursive: true, force: true });
+}
+
+console.log('gitignoreCovers');
+var GI_WS = fs.mkdtempSync(path.join(os.tmpdir(), 'collab-gi-test-'));
+try {
+  ok(gitignoreCovers(GI_WS) === null, '.git 폴더가 없으면 null을 돌려준다');
+
+  fs.mkdirSync(path.join(GI_WS, '.git'));
+  ok(gitignoreCovers(GI_WS) === false, '.git이 있고 .gitignore가 없으면 false다');
+
+  var giPath = path.join(GI_WS, '.gitignore');
+  fs.writeFileSync(giPath, 'node_modules\n');
+  ok(gitignoreCovers(GI_WS) === false, 'node_modules만 있으면 false다');
+
+  fs.writeFileSync(giPath, '# .collab/\nnode_modules\n');
+  ok(gitignoreCovers(GI_WS) === false, '주석 처리된 .collab/ 줄은 false다');
+
+  fs.writeFileSync(giPath, 'node_modules\n.collab/\n');
+  ok(gitignoreCovers(GI_WS) === true, '".collab/" 줄이 있으면 true다');
+
+  fs.writeFileSync(giPath, '/.collab\n');
+  ok(gitignoreCovers(GI_WS) === true, '"/.collab" 줄이 있으면 true다');
+
+  fs.writeFileSync(giPath, '.collab\n');
+  ok(gitignoreCovers(GI_WS) === true, '".collab" 줄이 있으면 true다');
+
+  fs.writeFileSync(giPath, '/.collab/\n');
+  ok(gitignoreCovers(GI_WS) === true, '"/.collab/" 줄이 있으면 true다');
+} finally {
+  fs.rmSync(GI_WS, { recursive: true, force: true });
 }
 
 fs.rmSync(DATA, { recursive: true, force: true });

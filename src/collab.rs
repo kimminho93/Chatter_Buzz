@@ -51,6 +51,7 @@ pub struct EngineState {
     pub now: f64,
     pub settings: Settings,
     pub workspace: Workspace,
+    pub history: Option<History>,
     pub usage: Usage,
     pub agents: Vec<Agent>,
     pub next: Next,
@@ -59,6 +60,31 @@ pub struct EngineState {
     pub queue: Vec<Job>,
     pub jobs: Vec<Job>,
     pub gemini: GeminiActivity,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HistorySummaryLast {
+    pub prompt: String,
+    pub verdict: String,
+    pub status: String,
+    pub at: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HistorySummary {
+    pub count: u32,
+    pub last: HistorySummaryLast,
+    pub since: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct History {
+    pub summary: Option<HistorySummary>,
+    pub file: String,
+    pub gitignored: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -174,6 +200,7 @@ pub struct Job {
     pub handoff: String,
     pub thread: String,
     pub depth: u32,
+    pub past: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -205,35 +232,35 @@ impl EngineState {
         self.agents.iter().find(|agent| agent.id == id)
     }
 
-    /// The job the conversation view should open on: the running one, else
-    /// the newest finished one. Its whole thread is shown.
-    pub fn focus_thread(&self) -> Option<&str> {
-        self.running
-            .as_ref()
-            .or_else(|| self.jobs.iter().max_by(|a, b| a.at.total_cmp(&b.at)))
-            .map(|job| {
-                if job.thread.is_empty() {
-                    job.id.as_str()
-                } else {
-                    job.thread.as_str()
-                }
-            })
-    }
-
-    /// Every known job in `thread`, oldest first. Running and queued jobs are
-    /// included, with their live state taking precedence over the history copy.
-    pub fn thread_jobs(&self, thread: &str) -> Vec<&Job> {
+    /// Every known job grouped by thread, oldest thread first and oldest job
+    /// first within each thread. Running and queued jobs are included, with
+    /// their live state taking precedence over the history copy.
+    pub fn threads(&self) -> Vec<(String, Vec<&Job>)> {
         let mut seen = std::collections::HashSet::new();
         let mut jobs: Vec<&Job> = self
             .running
             .iter()
             .chain(self.queue.iter())
             .chain(self.jobs.iter().rev())
-            .filter(|job| job.thread == thread || (job.thread.is_empty() && job.id == thread))
             .filter(|job| seen.insert(job.id.as_str()))
             .collect();
         jobs.sort_by(|a, b| a.at.total_cmp(&b.at));
-        jobs
+        let mut groups: Vec<(String, Vec<&Job>)> = Vec::new();
+        let mut index: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for job in jobs {
+            let tid = if job.thread.is_empty() {
+                job.id.as_str()
+            } else {
+                job.thread.as_str()
+            };
+            if let Some(&pos) = index.get(tid) {
+                groups[pos].1.push(job);
+            } else {
+                index.insert(tid, groups.len());
+                groups.push((tid.to_owned(), vec![job]));
+            }
+        }
+        groups
     }
 }
 
@@ -521,6 +548,11 @@ mod tests {
         "version": 1, "now": 1795850000000,
         "settings": {"mode": "auto", "models": {"claude": "", "gemini": "gemini-4-neon-high"}, "workspace": "C:\\p"},
         "workspace": {"path": "C:\\p", "name": "p", "ok": true},
+        "history": {
+            "summary": {"count": 2, "last": {"prompt": "done", "verdict": "pass", "status": "done", "at": 1795840000000}, "since": 1795830000000},
+            "file": ".collab/history.jsonl",
+            "gitignored": false
+        },
         "usage": {"fresh": true, "at": 1, "claude": {"headroom": 22, "session": {"used": 78, "resetsAt": 1795860000000}, "weekly": {"used": 12.5, "resetsAt": 0}},
                   "gemini": {"headroom": null, "session": null, "weekly": null}},
         "agents": [
@@ -532,9 +564,9 @@ mod tests {
         "running": {"id": "j2", "at": 20, "prompt": "b", "from": "claude", "status": "running", "role": "worker", "phase": "work", "round": 1, "verdict": "", "agent": "gemini", "started": 1795849990000, "thread": "j1", "files": []},
         "queue": [{"id": "j3", "at": 30, "prompt": "c", "status": "queued", "thread": "j3"}],
         "jobs": [
-            {"id": "j0", "at": 5, "prompt": "old", "status": "done", "agent": "claude"},
-            {"id": "j4", "at": 8, "prompt": "done", "from": "gemini", "status": "done", "role": "director", "phase": "review", "round": 0, "verdict": "pass", "agent": "claude", "thread": "j4"},
-            {"id": "j1", "at": 10, "prompt": "a", "from": "user", "status": "done", "role": "director", "phase": "plan", "round": 0, "verdict": "", "agent": "claude", "handoff": "gemini", "thread": "j1"},
+            {"id": "j0", "at": 5, "prompt": "old", "status": "done", "agent": "claude", "past": true},
+            {"id": "j4", "at": 8, "prompt": "done", "from": "gemini", "status": "done", "role": "director", "phase": "review", "round": 0, "verdict": "pass", "agent": "claude", "thread": "j4", "past": true},
+            {"id": "j1", "at": 10, "prompt": "a", "from": "user", "status": "done", "role": "director", "phase": "plan", "round": 0, "verdict": "", "agent": "claude", "handoff": "gemini", "thread": "j1", "past": false},
             {"id": "j2", "at": 20, "prompt": "b", "status": "queued", "thread": "j1"}
         ],
         "gemini": {"running": 1, "brain": {"id": "x", "mtime": 1, "feed": [{"at": 1, "kind": "tool", "text": "파일 읽기"}]}},
@@ -555,7 +587,56 @@ mod tests {
     #[test]
     fn missing_fields_fall_back_to_defaults() {
         let state: EngineState = serde_json::from_str("{}").unwrap();
-        assert!(state.agents.is_empty() && state.running.is_none() && state.roles.is_none() && !state.workspace.ok);
+        assert!(
+            state.agents.is_empty()
+                && state.running.is_none()
+                && state.roles.is_none()
+                && state.history.is_none()
+                && !state.workspace.ok
+        );
+    }
+
+    #[test]
+    fn parses_history_and_past_flags() {
+        let state: EngineState = serde_json::from_str(STATE).unwrap();
+        let history = state.history.as_ref().unwrap();
+        assert_eq!(history.file, ".collab/history.jsonl");
+        assert_eq!(history.gitignored, Some(false));
+        let summary = history.summary.as_ref().unwrap();
+        assert_eq!(summary.count, 2);
+        assert_eq!(summary.since, 1795830000000.0);
+        assert_eq!(summary.last.prompt, "done");
+        assert_eq!(summary.last.verdict, "pass");
+        assert_eq!(summary.last.status, "done");
+        assert_eq!(summary.last.at, 1795840000000.0);
+
+        assert!(state.jobs.iter().find(|job| job.id == "j0").unwrap().past);
+        assert!(state.jobs.iter().find(|job| job.id == "j4").unwrap().past);
+        assert!(!state.jobs.iter().find(|job| job.id == "j1").unwrap().past);
+        assert!(!state.jobs.iter().find(|job| job.id == "j2").unwrap().past);
+
+        let gitignored_null: EngineState = serde_json::from_str(
+            r#"{"history": {"summary": null, "file": ".collab/history.jsonl", "gitignored": null}}"#,
+        )
+        .unwrap();
+        let h_null = gitignored_null.history.as_ref().unwrap();
+        assert!(h_null.summary.is_none());
+        assert_eq!(h_null.gitignored, None);
+
+        let gitignored_false: EngineState = serde_json::from_str(
+            r#"{"history": {"summary": null, "file": ".collab/history.jsonl", "gitignored": false}}"#,
+        )
+        .unwrap();
+        assert_eq!(gitignored_false.history.as_ref().unwrap().gitignored, Some(false));
+
+        let gitignored_true: EngineState = serde_json::from_str(
+            r#"{"history": {"summary": null, "file": ".collab/history.jsonl", "gitignored": true}}"#,
+        )
+        .unwrap();
+        assert_eq!(gitignored_true.history.as_ref().unwrap().gitignored, Some(true));
+
+        let no_history: EngineState = serde_json::from_str(r#"{"history": null}"#).unwrap();
+        assert!(no_history.history.is_none());
     }
 
     #[test]
@@ -596,14 +677,24 @@ mod tests {
     }
 
     #[test]
-    fn thread_view_merges_live_jobs_over_history() {
+    fn threads_group_chronologically_and_merge_live_jobs_over_history() {
         let state: EngineState = serde_json::from_str(STATE).unwrap();
-        assert_eq!(state.focus_thread(), Some("j1"));
-        let jobs = state.thread_jobs("j1");
-        assert_eq!(jobs.iter().map(|job| job.id.as_str()).collect::<Vec<_>>(), ["j1", "j2"]);
-        assert_eq!(jobs[1].status, "running", "the live copy wins over the stale history line");
+        let threads = state.threads();
+        let ids: Vec<&str> = threads.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["j0", "j4", "j1", "j3"]);
+
         // Jobs written before threads existed are their own thread.
-        assert_eq!(state.thread_jobs("j0").len(), 1);
+        assert_eq!(threads[0].1.len(), 1);
+        assert_eq!(threads[0].1[0].id, "j0");
+
+        // Multi-step thread is ordered by `at`, and the live running copy wins over the stale history copy.
+        let j1_jobs = &threads[2].1;
+        assert_eq!(j1_jobs.iter().map(|job| job.id.as_str()).collect::<Vec<_>>(), ["j1", "j2"]);
+        assert_eq!(j1_jobs[1].status, "running", "the live copy wins over the stale history line");
+
+        // Queued job is included in its own thread.
+        assert_eq!(threads[3].1.len(), 1);
+        assert_eq!(threads[3].1[0].status, "queued");
     }
 
     #[test]

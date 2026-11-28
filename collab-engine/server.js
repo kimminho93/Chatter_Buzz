@@ -235,12 +235,19 @@ function todayUsage() {
 }
 
 /* ---------------- 작업 줄 ---------------- */
-var jobs = readJsonl(FILES.jobs).slice(-200);          // 지난 기록(끝난 것)
+var jobs = [];                                         // 이번 실행 중 메모리에 있는 작업
 var queue = [];
 var running = null;
 var seq = Date.now();
+var sessionStartedAt = Date.now();                     // 엔진 시작 또는 마지막으로 작업 폴더를 바꾼 시각
 var lastAuto = '';                                     // 자동 배정이 지난번에 고른 쪽(흔들림 방지)
 var threadRoles = {};                                  // thread id -> { director, worker, rootPrompt, planReply, files }
+
+function sameWorkspace(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
 
 function available(agent) { return !!BIN[agent] && !problemOf(agent); }
 
@@ -337,7 +344,7 @@ function newJob(o) {
     id: 'j' + (seq++).toString(36), at: Date.now(), prompt: o.prompt, target: o.target || 'auto', cont: !!o.cont,
     parent: o.parent || '', thread: o.thread || '', depth: o.depth || 0, from: o.from || 'user', prefer: o.prefer || '', status: 'queued',
     role: o.role || '', phase: o.phase || '', round: o.round || 0, verdict: '',
-    agent: '', model: '', workspace: '', reason: o.reason || '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
+    agent: '', model: '', workspace: o.workspace ? path.resolve(o.workspace) : workspaceOf(), reason: o.reason || '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
   };
   if (!j.thread) j.thread = j.id;
   if (o.front) queue.unshift(j);
@@ -508,6 +515,7 @@ function runAgent(agent, job, done) {
 function finish(job) {
   job.ended = Date.now();
   appendJsonl(FILES.jobs, job);
+  if (job.workspace) appendHistory(job.workspace, job);
   running = null;
   setImmediate(pump);
 }
@@ -518,8 +526,9 @@ function pump() {
   running = job;
   var settings = loadSettings();
   job.status = 'running'; job.started = Date.now();
-  job.workspace = workspaceOf(settings);
-  if (!job.workspace) {
+  if (!job.workspace) job.workspace = workspaceOf(settings);
+  if (!job.workspace || !isDir(job.workspace)) {
+    job.workspace = '';
     job.status = 'failed'; job.error = '작업 폴더 없음'; job.reply = '설정에서 작업 폴더를 먼저 골라 주세요.';
     delete threadRoles[job.thread];
     return finish(job);
@@ -590,14 +599,14 @@ function pump() {
           curRoles.planReply = job.reply;
           newJob({
             prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
-            from: agent, role: 'worker', phase: 'work', round: job.round, front: true,
+            from: agent, role: 'worker', phase: 'work', round: job.round, front: true, workspace: job.workspace,
             reason: NAME[curRoles.director] + ' 지시 완료 → ' + NAME[curRoles.worker] + ' 작업'
           });
         } else if (job.phase === 'work') {
           curRoles.files = mergeFiles(curRoles.files, job.files);
           newJob({
             prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
-            from: agent, role: 'director', phase: 'review', round: job.round, front: true,
+            from: agent, role: 'director', phase: 'review', round: job.round, front: true, workspace: job.workspace,
             reason: NAME[curRoles.worker] + ' 작업 완료 → ' + NAME[curRoles.director] + ' 검토'
           });
         } else if (job.phase === 'review') {
@@ -606,7 +615,7 @@ function pump() {
             var nextRound = job.round + 1;
             newJob({
               prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
-              from: agent, role: 'worker', phase: 'work', round: nextRound, front: true,
+              from: agent, role: 'worker', phase: 'work', round: nextRound, front: true, workspace: job.workspace,
               reason: NAME[curRoles.director] + ' 수정 요청(라운드 ' + nextRound + ') → ' + NAME[curRoles.worker] + ' 재작업'
             });
           } else {
@@ -706,25 +715,205 @@ function brainFor(job) {
   return null;
 }
 
+/* ---------------- 프로젝트 작업 기록 (.collab/history.jsonl) ---------------- */
+var HISTORY_REL = '.collab/history.jsonl';
+var HISTORY_MAX_BYTES = 2 * 1024 * 1024;
+var HISTORY_REPLY_MAX = 40000;
+var historyCache = { ws: '', limit: 0, size: -1, mtime: -1, list: [] };
+
+function historyFile(ws) {
+  return path.join(ws, '.collab', 'history.jsonl');
+}
+function historyRecord(job) {
+  var rec = Object.assign({ v: 1 }, publicJob(job));
+  if (typeof rec.reply === 'string' && rec.reply.length > HISTORY_REPLY_MAX) {
+    rec.reply = rec.reply.slice(0, HISTORY_REPLY_MAX) + '…(생략)';
+  }
+  return rec;
+}
+function appendHistory(ws, job) {
+  if (!ws) return;
+  try {
+    var file = historyFile(ws);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    appendJsonl(file, historyRecord(job));
+    if (sameWorkspace(historyCache.ws, ws)) historyCache.size = -1;
+  } catch (e) {}
+}
+function readTailUtf8(file, maxBytes) {
+  var fd;
+  try {
+    var st = fs.statSync(file);
+    if (!st.isFile() || st.size === 0) return '';
+    if (st.size <= maxBytes) return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    var buf = Buffer.alloc(maxBytes);
+    fd = fs.openSync(file, 'r');
+    var total = 0;
+    while (total < maxBytes) {
+      var n = fs.readSync(fd, buf, total, maxBytes - total, st.size - maxBytes + total);
+      if (n <= 0) break;
+      total += n;
+    }
+    var text = buf.toString('utf8', 0, total);
+    var nl = text.indexOf('\n');
+    return nl >= 0 ? text.slice(nl + 1) : '';
+  } catch (e) {
+    return '';
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch (e) {} }
+  }
+}
+function readHistory(ws, limit) {
+  if (!ws) return [];
+  var max = (typeof limit === 'number' && limit > 0) ? Math.floor(limit) : 200;
+  var text = readTailUtf8(historyFile(ws), HISTORY_MAX_BYTES);
+  if (!text) return [];
+  var lines = text.split(/\r?\n/);
+  var out = [];
+  for (var i = lines.length - 1; i >= 0 && out.length < max; i--) {
+    var line = lines[i].trim();
+    if (!line) continue;
+    try {
+      var obj = JSON.parse(line);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) out.push(obj);
+    } catch (e) {}
+  }
+  out.reverse();
+  return out;
+}
+function readHistoryCached(ws, limit) {
+  if (!ws) return [];
+  var max = (typeof limit === 'number' && limit > 0) ? Math.floor(limit) : 200;
+  var file = historyFile(ws);
+  var st;
+  try { st = fs.statSync(file); } catch (e) {
+    if (sameWorkspace(historyCache.ws, ws)) historyCache = { ws: '', limit: 0, size: -1, mtime: -1, list: [] };
+    return [];
+  }
+  if (!st.isFile()) return [];
+  if (sameWorkspace(historyCache.ws, ws) && historyCache.limit === max && historyCache.size === st.size && historyCache.mtime === st.mtimeMs) {
+    return historyCache.list;
+  }
+  var items = readHistory(ws, max);
+  historyCache = { ws: ws, limit: max, size: st.size, mtime: st.mtimeMs, list: items };
+  return items;
+}
+/* 예전 기록에는 thread가 없으므로 parent를 따라 올라가 묶음을 찾는다 */
+function threadIdIn(j, byId) {
+  if (j.thread) return j.thread;
+  var cur = j, guard = 0;
+  while (cur && cur.parent && byId[cur.parent] && guard++ < 20) cur = byId[cur.parent];
+  return (cur && cur.id) || j.id || '';
+}
+function historySummary(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  var sorted = list.slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+  var byId = {};
+  sorted.forEach(function (j) { if (j && j.id) byId[j.id] = j; });
+  var threads = {};
+  var order = [];
+  sorted.forEach(function (j) {
+    var tid = threadIdIn(j, byId);
+    if (!threads[tid]) {
+      threads[tid] = [];
+      order.push(tid);
+    }
+    threads[tid].push(j);
+  });
+  var lastTid = threadIdIn(sorted[sorted.length - 1], byId);
+  var tJobs = threads[lastTid] || [];
+  var root = tJobs.filter(function (j) { return j.from === 'user'; })[0] || tJobs[0];
+  var lastJob = tJobs[tJobs.length - 1];
+  var lastReview = null;
+  for (var i = tJobs.length - 1; i >= 0; i--) {
+    if (tJobs[i].phase === 'review') { lastReview = tJobs[i]; break; }
+  }
+  return {
+    count: order.length,
+    last: {
+      prompt: (root && root.prompt) || '',
+      verdict: lastReview ? (lastReview.verdict || '') : '',
+      status: (lastJob && lastJob.status) || '',
+      at: (lastJob && (lastJob.ended || lastJob.at)) || 0
+    },
+    since: sorted[0].at || 0
+  };
+}
+function gitignoreCovers(ws) {
+  if (!ws) return null;
+  try {
+    if (!fs.existsSync(path.join(ws, '.git'))) return null;
+  } catch (e) {
+    return null;
+  }
+  var text;
+  try {
+    text = fs.readFileSync(path.join(ws, '.gitignore'), 'utf8').replace(/^\uFEFF/, '');
+  } catch (e) {
+    return false;
+  }
+  var lines = text.split(/\r?\n/);
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i].trim();
+    if (!l || l[0] === '#') continue;
+    if (/^\/?\.collab(\/(\*{1,2}|history\.jsonl)?)?$/.test(l)) return true;
+  }
+  return false;
+}
+function isPastJob(j) {
+  if (!j) return false;
+  if (j.status === 'queued' || j.status === 'running') return false;
+  var t = j.ended || j.at || 0;
+  return t < sessionStartedAt;
+}
+function workspaceJobs(ws) {
+  var hist = ws ? readHistoryCached(ws, 200) : [];
+  var byId = {};
+  hist.forEach(function (j) { if (j && j.id) byId[j.id] = j; });
+  jobs.forEach(function (j) {
+    if (j && j.id && sameWorkspace(j.workspace, ws)) byId[j.id] = j;
+  });
+  return Object.keys(byId).map(function (id) { return byId[id]; })
+    .sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+}
+function onWorkspaceChanged() {
+  sessionStartedAt = Date.now();
+  agentState.claude.lastSession = '';
+  agentState.gemini.lastSession = '';
+  if (queue.length) {
+    var cancelled = queue.splice(0, queue.length);
+    var now = Date.now();
+    cancelled.forEach(function (q) {
+      q.status = 'stopped';
+      q.error = '작업 폴더가 바뀌어 취소됨';
+      q.ended = now;
+      if (!running || running.thread !== q.thread) delete threadRoles[q.thread];
+      try { appendJsonl(FILES.jobs, q); } catch (e) {}
+      if (q.workspace) appendHistory(q.workspace, q);
+    });
+  }
+}
+
 /* ---------------- 상태 ---------------- */
 function publicJob(j) {
   return { id: j.id, at: j.at, prompt: j.prompt, target: j.target, prefer: j.prefer, cont: j.cont, parent: j.parent, thread: j.thread || j.id,
     depth: j.depth, from: j.from, status: j.status,
     role: j.role || '', phase: j.phase || '', round: j.round || 0, verdict: j.verdict || '',
     agent: j.agent, model: j.model || '', reason: j.reason, reply: j.reply, error: j.error,
-    weighted: j.weighted, cost: j.cost, files: j.files, started: j.started, ended: j.ended, handoff: j.handoff };
-}
-/* 예전 기록에는 thread가 없으므로 parent를 따라 올라가 묶음을 찾는다 */
-function threadOf(j) {
-  if (j.thread) return j.thread;
-  var byId = {}; jobs.forEach(function (x) { byId[x.id] = x; });
-  var cur = j, guard = 0;
-  while (cur.parent && byId[cur.parent] && guard++ < 20) cur = byId[cur.parent];
-  return cur.id;
+    weighted: j.weighted, cost: j.cost, files: j.files || [], started: j.started, ended: j.ended, handoff: j.handoff };
 }
 function thread(id) {
-  var root = threadOf(jobs.filter(function (j) { return j.id === id; })[0] || { id: id });
-  return jobs.filter(function (j) { return threadOf(j) === root; }).sort(function (a, b) { return a.at - b.at; }).map(publicJob);
+  var ws = workspaceOf();
+  var pool = workspaceJobs(ws);
+  var byId = {};
+  pool.forEach(function (x) { byId[x.id] = x; });
+  if (!byId[id]) {
+    jobs.forEach(function (x) { if (!byId[x.id]) { byId[x.id] = x; pool.push(x); } });
+  }
+  var root = threadIdIn(byId[id] || { id: id }, byId);
+  return pool.filter(function (j) { return threadIdIn(j, byId) === root; })
+    .sort(function (a, b) { return (a.at || 0) - (b.at || 0); })
+    .map(function (j) { var p = publicJob(j); p.thread = root; p.past = isPastJob(j); return p; });
 }
 function state() {
   var settings = loadSettings();
@@ -732,11 +921,20 @@ function state() {
   var u = todayUsage();
   var w = widgetUsage();
   var gr = geminiRunning();
+  var wsJobs = workspaceJobs(ws);
+  var wsById = {};
+  wsJobs.forEach(function (j) { if (j && j.id) wsById[j.id] = j; });
+  var pastJobs = wsJobs.filter(isPastJob);
   return {
     version: VERSION,
     now: Date.now(),
     settings: settings,
     workspace: { path: ws, name: ws ? path.basename(ws) : '', ok: !!ws },
+    history: ws ? {
+      summary: historySummary(pastJobs),
+      file: HISTORY_REL,
+      gitignored: gitignoreCovers(ws)
+    } : null,
     usage: w,
     agents: ['claude', 'gemini'].map(function (a) {
       var own = !!(running && running.agent === a);
@@ -749,7 +947,7 @@ function state() {
     roles: settings.mode === 'auto' ? pickRoles(usageInput(w, u), lastAuto, { claude: available('claude'), gemini: available('gemini') }) : null,
     running: running ? publicJob(running) : null,
     queue: queue.map(publicJob),
-    jobs: jobs.slice(-60).map(function (j) { var p = publicJob(j); p.thread = threadOf(j); return p; }),
+    jobs: wsJobs.slice(-120).map(function (j) { var p = publicJob(j); p.thread = threadIdIn(j, wsById); p.past = isPastJob(j); return p; }),
     gemini: { running: gr, brain: brainFor(running) }
   };
 }
@@ -790,9 +988,12 @@ var server = http.createServer(function (req, res) {
     }
     if (u.pathname === '/api/settings') {
       return readBody(req, function (b) {
+        var prevWs = workspaceOf();
         var v = validateSettings(b);
         if (v.error) return sendJson(res, 400, { error: v.error });
         writeJsonAtomic(FILES.settings, v.settings);
+        var nextWs = workspaceOf(v.settings);
+        if (!sameWorkspace(prevWs, nextWs)) onWorkspaceChanged();
         sendJson(res, 200, v.settings);
       });
     }
@@ -861,5 +1062,10 @@ module.exports = {
   parseVerdict: parseVerdict,
   parseHandoff: parseHandoff,
   snapshotFiles: snapshotFiles,
-  changedSince: changedSince
+  changedSince: changedSince,
+  readHistory: readHistory,
+  historySummary: historySummary,
+  gitignoreCovers: gitignoreCovers,
+  appendHistory: appendHistory,
+  historyRecord: historyRecord
 };
