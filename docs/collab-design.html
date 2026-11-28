@@ -1,0 +1,329 @@
+<title>협업 센터 설계안</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one readable column of spec sections; mockups sit in framed "device" panels that scroll sideways on phones. */
+:root{
+  --bg:#F2F4F6; --surface:#FFFFFF; --fg:#191F28; --fg2:#4E5968; --fg3:#8B95A1; --line:#E5E8EB;
+  --ink:#191F28; --ink-fg:#FFFFFF;
+  --claude:#D97757; --claude-soft:#FBEDE7; --gemini:#3D7BF2; --gemini-soft:#E8F0FE;
+  --ok:#12B76A; --warn:#F59E0B; --bad:#F04452; --chip:#F2F4F6;
+  --taskbar:#1B2129;
+  --font:"IBM Plex Sans KR",-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  --mono:"JetBrains Mono",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#101318; --surface:#1B1F26; --fg:#F2F4F6; --fg2:#B0B8C1; --fg3:#7D8794; --line:#2A3039;
+  --ink:#F2F4F6; --ink-fg:#101318;
+  --claude:#EE8E6B; --claude-soft:#3A2620; --gemini:#6A9CF7; --gemini-soft:#1C2A44;
+  --chip:#262B33; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#101318; --surface:#1B1F26; --fg:#F2F4F6; --fg2:#B0B8C1; --fg3:#7D8794; --line:#2A3039;
+  --ink:#F2F4F6; --ink-fg:#101318;
+  --claude:#EE8E6B; --claude-soft:#3A2620; --gemini:#6A9CF7; --gemini-soft:#1C2A44;
+  --chip:#262B33; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;line-height:1.65;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px}
+.wrap{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+header{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font-size:13px;font-weight:600;color:var(--fg3);letter-spacing:.02em}
+h1{font-size:34px;line-height:1.3;margin:0;font-weight:700;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:24px;margin:0;font-weight:700;letter-spacing:-.01em}
+h3{font-size:17px;margin:0;font-weight:600}
+p{margin:0;max-width:65ch;color:var(--fg2)}
+.lead{font-size:17px;color:var(--fg2)}
+section{display:flex;flex-direction:column;gap:18px}
+.card{background:var(--surface);border-radius:20px;padding:24px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.grid2>*{min-width:0}
+ul.clean{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+ul.clean li{color:var(--fg2)}
+ul.clean b{color:var(--fg);font-weight:600}
+code,.mono{font-family:var(--mono);font-size:13px}
+code{background:var(--chip);padding:1px 6px;border-radius:6px;color:var(--fg)}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--chip);color:var(--fg2);white-space:nowrap}
+.tag.c{background:var(--claude-soft);color:var(--claude)}
+.tag.g{background:var(--gemini-soft);color:var(--gemini)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--fg3);font-weight:600}
+td{color:var(--fg2)}
+td b{color:var(--fg)}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px}
+.flow .node{flex:1 1 200px;min-width:0;background:var(--surface);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.flow .node small{color:var(--fg3);font-size:12px}
+.flow .arrow{align-self:center;color:var(--fg3);font-size:20px}
+.step{display:grid;grid-template-columns:56px 1fr;gap:14px;align-items:start}
+.step .n{font-size:13px;font-weight:700;color:var(--fg3);padding-top:2px}
+.step>div{min-width:0;display:flex;flex-direction:column;gap:6px}
+.note{font-size:13px;color:var(--fg3)}
+.example{font-size:12px;color:var(--fg3);font-weight:500}
+
+/* ---------- mockups ---------- */
+.device{background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:14px}
+.taskbar{background:var(--taskbar);border-radius:12px;padding:10px 18px;display:inline-flex;gap:24px;align-items:center;min-width:560px;color:#C9D1D9;font-size:13px}
+.tb-labels{display:flex;flex-direction:column;gap:10px;color:#8B949E}
+.tb-col{display:flex;flex-direction:column;gap:10px}
+.tb-row{display:flex;align-items:center;gap:8px;height:14px}
+.seg{display:flex;gap:2px}
+.seg i{width:13px;height:12px;background:#444;border-radius:2px;display:block}
+.tb-run{width:6px;height:6px;border-radius:50%;margin-right:2px}
+@media (prefers-reduced-motion:no-preference){.tb-run.on{animation:pulse 1.6s ease-in-out infinite}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+.app{display:grid;grid-template-columns:168px 1fr;background:var(--surface);border-radius:16px;overflow:hidden;min-width:760px}
+.nav{background:var(--bg);padding:18px 10px;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.nav div{padding:8px 12px;border-radius:10px;color:var(--fg2)}
+.nav .on{background:var(--surface);color:var(--fg);font-weight:600}
+.main{padding:24px 26px;display:flex;flex-direction:column;gap:20px;min-width:0}
+.status{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.status .big{font-size:24px;font-weight:700;line-height:1.35}
+.status .sub{font-size:14px;color:var(--fg3);margin-top:4px}
+.btn{font:inherit;font-size:14px;font-weight:600;border:0;border-radius:12px;padding:10px 16px;cursor:pointer;background:var(--chip);color:var(--fg)}
+.btn.primary{background:var(--ink);color:var(--ink-fg)}
+.btn:focus-visible,.segc button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gemini);outline-offset:2px}
+.segc{display:inline-flex;background:var(--chip);border-radius:12px;padding:4px;gap:2px}
+.segc button{font:inherit;font-size:14px;font-weight:600;border:0;background:transparent;color:var(--fg3);padding:8px 18px;border-radius:9px;cursor:pointer}
+.segc button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.reason{font-size:14px;color:var(--fg2);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agents{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.agent{border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.agent-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.agent-name{font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
+.agent-big{display:flex;align-items:baseline;gap:6px}
+.agent-big b{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.agent-big span{font-size:13px;color:var(--fg3)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv dt{color:var(--fg3)} .kv dd{margin:0;color:var(--fg);text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+select{font:inherit;font-size:13px;width:100%;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;padding:8px 10px}
+.feed{display:flex;flex-direction:column;gap:14px}
+.feed-h{display:flex;justify-content:space-between;align-items:center}
+.msg{display:grid;grid-template-columns:36px 1fr;gap:10px}
+.av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+.av.u{background:var(--chip);color:var(--fg2)} .av.c{background:var(--claude-soft);color:var(--claude)} .av.g{background:var(--gemini-soft);color:var(--gemini)}
+.bubble{min-width:0;display:flex;flex-direction:column;gap:4px}
+.meta{font-size:12px;color:var(--fg3);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.meta b{color:var(--fg);font-size:13px}
+.text{font-size:14px;color:var(--fg);background:var(--bg);border-radius:4px 14px 14px 14px;padding:10px 14px;overflow-wrap:anywhere}
+.handoff{font-size:12px;color:var(--fg3);display:flex;align-items:center;gap:8px;padding-left:46px}
+.handoff::before{content:"";flex:none;width:18px;height:1px;background:var(--line)}
+.files{display:flex;gap:6px;flex-wrap:wrap}
+.composer{display:flex;gap:8px;border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 14px;align-items:center}
+.composer input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:14px;color:var(--fg)}
+.composer input::placeholder{color:var(--fg3)}
+.composer .tgt{font-size:12px;color:var(--fg3);white-space:nowrap}
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">Claude Code Usage Monitor · 협업 기능 설계 v0.1 · 2026-11-28</div>
+  <h1>위젯에 Claude ↔ Gemini 협업 센터 붙이기</h1>
+  <p class="lead">협업 엔진(<code>tools/collab/server.js</code>)은 지금처럼 별도 프로그램으로 두고, 위젯은 엔진의 상태를 읽어 보여주고 설정만 바꿉니다. 작업 표시줄에는 "작업 중" 표시만 두고, 나머지는 대시보드의 새 <b>협업</b> 페이지에 모읍니다.</p>
+</header>
+
+<section>
+  <h2>요구사항과 붙일 위치</h2>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>요구사항</th><th>어디에</th><th>엔진에 이미 있는 것</th><th>새로 만들 것</th></tr></thead>
+      <tbody>
+        <tr><td><b>1. 작업 중 표시</b></td><td>작업 표시줄 위젯</td><td><code>/api/state</code>의 running, queue, agents[].busy</td><td>위젯이 상태를 읽고, 일하는 쪽 막대 앞에 점 표시</td></tr>
+        <tr><td><b>2. 모델 설정</b></td><td>협업 페이지</td><td>환경 변수만 지원 (서버 재시작 필요)</td><td>설정 API, 재시작 없이 다음 작업부터 적용</td></tr>
+        <tr><td><b>3. 주고받은 대화</b></td><td>협업 페이지</td><td>jobs.jsonl (prompt, reply, from, parent, handoff)</td><td>작업 묶음(thread)별 대화 보기</td></tr>
+        <tr><td><b>4. 역할 전환 / 지정</b></td><td>협업 페이지 + 엔진</td><td>자동 배정(오늘 토큰 적은 쪽), 고정 지정, 넘기기 2회</td><td>지시자/작업자 역할, 위젯의 실제 남은 사용량으로 판단</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>구조</h2>
+  <div class="flow">
+    <div class="node"><h3>협업 엔진</h3><small>node server.js · 127.0.0.1:8787</small><p>작업 대기열, 배정, Claude/agy 실행, 기록</p></div>
+    <div class="arrow" aria-hidden="true">⇄</div>
+    <div class="node"><h3>공유 폴더</h3><small>%APPDATA%\ClaudeCodeUsageMonitor\collab\</small><p>연결 정보, 설정 파일. 위젯의 사용량 캐시도 같은 상위 폴더에 있음</p></div>
+    <div class="arrow" aria-hidden="true">⇄</div>
+    <div class="node"><h3>위젯</h3><small>Rust · 기존 poller 스레드</small><p>상태 읽기, 설정 쓰기, 작업 보내기, 멈추기</p></div>
+  </div>
+  <p>위젯은 엔진이 꺼져 있거나 느려도 멈추지 않아야 합니다. 그래서 요청은 기존 poller 스레드에서 짧은 시간 제한(0.5초)으로 보내고, 실패하면 "협업 센터 꺼짐"으로만 표시합니다.</p>
+</section>
+
+<section>
+  <h2>엔진과 위젯이 주고받는 것</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>엔진이 만드는 파일</h3>
+      <ul class="clean" style="margin-top:12px">
+        <li><b>collab\connection.json</b><br><code>{port, token, pid, startedAt}</code><br>엔진이 시작할 때 쓰고 종료할 때 지움. 지금은 토큰이 페이지 HTML 안에만 있어서 위젯이 쓸 수 없음 → 이 파일로 해결</li>
+        <li><b>collab\settings.json</b><br><code>{mode, models:{claude, gemini}, workspace}</code><br>엔진이 작업을 시작할 때마다 다시 읽음 (재시작 불필요)</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>HTTP API</h3>
+      <ul class="clean" style="margin-top:12px">
+        <li><code>GET /api/state</code> <span class="tag">있음</span><br>위젯 기본 5초, 협업 페이지가 열려 있으면 1초</li>
+        <li><code>POST /api/ask</code> · <code>/api/stop</code> <span class="tag">있음</span><br>헤더 <code>X-Collab-Token</code></li>
+        <li><code>GET/POST /api/settings</code> <span class="tag g">새로</span><br>모드, 모델, 작업 폴더</li>
+        <li><code>GET /api/models</code> <span class="tag g">새로</span><br><code>agy models</code> 결과 + Claude 모델 목록</li>
+        <li><code>GET /api/thread/:id</code> <span class="tag g">새로</span><br>한 작업 묶음의 대화 순서대로</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">jobs.jsonl에는 <code>thread</code>(묶음 id)와 <code>role</code>("director" 또는 "worker")를 추가합니다. 기존 줄은 parent를 따라가 묶음을 계산하므로 지금 기록도 그대로 보입니다.</p>
+</section>
+
+<section>
+  <h2>역할 전환 규칙</h2>
+  <div class="card" style="display:flex;flex-direction:column;gap:16px">
+    <p><b style="color:var(--fg)">지시자</b>는 계획을 세우고, 일을 나누고, 결과를 검토합니다(토큰을 적게 씀). <b style="color:var(--fg)">작업자</b>는 파일을 실제로 고칩니다(토큰을 많이 씀).</p>
+    <div class="step"><div class="n">자동</div><div>
+      <p>남은 여유를 <code>min(100 − 5시간 사용률, 100 − 주간 사용률)</code>로 계산하고, 여유가 큰 쪽이 작업자가 됩니다. 사용률은 위젯이 1분마다 받아 저장하는 <code>usage-cache.json</code>에서 읽습니다.</p>
+      <p>이 값에는 데스크톱 앱에서 쓴 Claude 사용량까지 들어 있습니다. 지금 엔진은 이 부분을 셀 수 없어 비교에서 빠지는데, 그 문제가 해결됩니다.</p>
+    </div></div>
+    <div class="step"><div class="n">흔들림 방지</div><div><p>두 쪽 여유 차이가 10%p 미만이면 지난 역할을 유지합니다. 역할은 작업을 시작할 때와 넘길 때만 다시 정하고, 작업 도중에는 바꾸지 않습니다.</p></div></div>
+    <div class="step"><div class="n">한쪽이 막힘</div><div><p>여유가 5% 미만이거나 로그인 또는 한도 문제가 생기면, 남은 쪽이 혼자 처리합니다(지금의 "다른 쪽으로 넘김"과 같음). 사용량 캐시가 3분 넘게 갱신되지 않으면 지금 방식(오늘 쓴 토큰)으로 판단합니다.</p></div></div>
+    <div class="step"><div class="n">지정</div><div><p><b style="color:var(--fg)">Claude에게</b> / <b style="color:var(--fg)">Gemini에게</b>: 지정한 쪽이 지시와 작업을 모두 하고, 상대에게 넘기지 않습니다.</p></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>화면: 작업 표시줄</h2>
+  <p>지금 Classic Clear 모양 그대로 두고, 일하는 쪽 막대 앞에 작은 점 하나만 깜빡입니다. 엔진이 꺼져 있으면 점은 없습니다. 마우스를 올리면 나오는 설명에 "Gemini 작업 중 · 3분 12초 · 대기 1개"가 한 줄 추가됩니다.</p>
+  <div class="device scroll">
+    <div class="taskbar" role="img" aria-label="작업 표시줄 위젯 예시: Gemini 쪽에 작업 중 점이 깜빡임">
+      <div class="tb-labels"><div class="tb-row">5시간</div><div class="tb-row">7일</div></div>
+      <div class="tb-col">
+        <div class="tb-row"><span class="tb-run" style="background:transparent"></span><span class="seg"><i style="background:#D97757"></i><i style="background:#D97757;width:12px"></i><i></i><i></i><i></i></span><span style="color:#F09A7A">38% · 2시간</span></div>
+        <div class="tb-row"><span class="tb-run" style="background:transparent"></span><span class="seg"><i style="background:#D97757"></i><i></i><i></i><i></i><i></i></span><span style="color:#F09A7A">12% · 6일</span></div>
+      </div>
+      <div class="tb-col">
+        <div class="tb-row"><span class="tb-run on" style="background:#6A9CF7"></span><span class="seg"><i style="background:#4285F4"></i><i style="background:#4285F4;width:4px"></i><i></i><i></i><i></i></span><span style="color:#8AB4F8">24% · 4시간</span></div>
+        <div class="tb-row"><span class="tb-run" style="background:transparent"></span><span class="seg"><i style="background:#4285F4"></i><i></i><i></i><i></i><i></i></span><span style="color:#8AB4F8">13% · 5일</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="note">테마에서 쓸 값: <code>collab.running</code>, <code>collab.claude.busy</code>, <code>collab.gemini.busy</code>, <code>collab.queue</code>, <code>collab.elapsed</code>. 다른 테마도 이 값으로 표시를 넣을 수 있습니다.</p>
+</section>
+
+<section>
+  <h2>화면: 대시보드 협업 페이지</h2>
+  <p>위에서 아래로 "지금 무슨 일" → "누가 무엇을" → "무슨 이야기를" 순서입니다. 페이지마다 큰 숫자는 하나만 두고, 나머지는 흐린 글자로 둡니다. Claude와 Gemini는 아이콘 없이 색으로만 구분합니다.</p>
+  <div class="example">예시 데이터입니다</div>
+  <div class="device scroll">
+    <div class="app">
+      <nav class="nav" aria-label="대시보드 메뉴 예시">
+        <div>설정</div><div>테마 스튜디오</div><div class="on">협업</div><div>메뉴 편집</div><div>진단</div>
+      </nav>
+      <div class="main">
+
+        <div class="status">
+          <div>
+            <div class="big"><span style="color:var(--gemini)">Gemini</span>가 작업하고 있어요</div>
+            <div class="sub">3분 12초째 · 대기 1개 · 알바 관리 앱</div>
+          </div>
+          <button class="btn" type="button" id="m-stop">멈추기</button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="segc" role="group" aria-label="작업 방식">
+            <button type="button" aria-pressed="true" data-mode="auto">자동</button>
+            <button type="button" aria-pressed="false" data-mode="claude">Claude에게</button>
+            <button type="button" aria-pressed="false" data-mode="gemini">Gemini에게</button>
+          </div>
+          <div class="reason" id="m-reason"></div>
+        </div>
+
+        <div class="agents">
+          <div class="agent">
+            <div class="agent-h"><div class="agent-name"><span class="dot" style="background:var(--claude)"></span>Claude</div><span class="tag c" id="m-role-c">지시</span></div>
+            <div class="agent-big"><b>62%</b><span>5시간 남음</span></div>
+            <dl class="kv">
+              <dt>주간</dt><dd>88% 남음 · 6일 뒤 초기화</dd>
+              <dt>오늘</dt><dd>12회 · 184K 토큰</dd>
+              <dt>상태</dt><dd><span style="color:var(--ok)">●</span> 대기 중</dd>
+            </dl>
+            <label class="note" for="m-model-c">모델</label>
+            <select id="m-model-c"><option>기본값 (Claude Code 설정)</option><option>claude-opus-5-5</option><option>claude-sonnet-5-5</option><option>claude-haiku-5-5</option></select>
+          </div>
+          <div class="agent">
+            <div class="agent-h"><div class="agent-name"><span class="dot" style="background:var(--gemini)"></span>Gemini</div><span class="tag g" id="m-role-g">작업</span></div>
+            <div class="agent-big"><b>76%</b><span>5시간 남음</span></div>
+            <dl class="kv">
+              <dt>주간</dt><dd>87% 남음 · 5일 뒤 초기화</dd>
+              <dt>오늘</dt><dd>7회 · 412K 토큰</dd>
+              <dt>상태</dt><dd><span style="color:var(--gemini)">●</span> 작업 중</dd>
+            </dl>
+            <label class="note" for="m-model-g">모델</label>
+            <select id="m-model-g"><option>gemini-4-neon-high</option><option>gemini-4-argon-high</option><option>gemini-4-carbon</option><option>gemini-3.8-flash</option></select>
+          </div>
+        </div>
+
+        <div class="feed">
+          <div class="feed-h"><h3>대화</h3><span class="note">출근표 정산 버그 · 14:52 시작</span></div>
+          <div class="msg"><div class="av u">나</div><div class="bubble"><div class="meta"><b>나</b> 14:52</div><div class="text">주말 야간 수당이 두 번 더해지는 문제 고쳐줘</div></div></div>
+          <div class="msg"><div class="av c">C</div><div class="bubble"><div class="meta"><b>Claude</b><span class="tag c">지시</span> 14:53 · 6.2K 토큰</div><div class="text">원인은 <code>calcPay()</code>에서 야간 가산을 휴일 가산 안에서 한 번 더 적용하는 부분입니다. 가산은 한 곳에서만 하고, 주말 야간 테스트 3개를 추가해 주세요.</div></div></div>
+          <div class="handoff">Claude → Gemini에게 넘김</div>
+          <div class="msg"><div class="av g">G</div><div class="bubble"><div class="meta"><b>Gemini</b><span class="tag g">작업</span> 진행 중 · 3분 12초</div><div class="text">src/pay/calc.js 수정 중… 테스트 2/3 작성</div><div class="files"><span class="tag">src/pay/calc.js</span><span class="tag">tests/pay.test.js</span></div></div></div>
+        </div>
+
+        <div class="composer">
+          <input id="m-ask" type="text" placeholder="무엇을 시킬까요?" aria-label="시킬 일">
+          <span class="tgt" id="m-tgt">자동 배정</span>
+          <button class="btn primary" type="button">보내기</button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <p class="note">빠뜨리지 않는 정보: 누가 일하는지와 걸린 시간, 대기 수, 작업 폴더, 각자의 역할·모델·남은 사용량·오늘 토큰·로그인 문제, 메시지마다 시각·토큰·바뀐 파일, 실패 이유. 엔진이 꺼져 있으면 맨 위 카드가 "협업 센터가 꺼져 있어요"와 <b>시작하기</b> 버튼으로 바뀝니다.</p>
+</section>
+
+<section>
+  <h2>작업 순서</h2>
+  <div class="card" style="display:flex;flex-direction:column;gap:18px">
+    <div class="step"><div class="n">1단계</div><div><h3>엔진 연결 준비</h3><p>connection.json과 settings.json 쓰기, <code>/api/settings</code>·<code>/api/models</code> 추가, 작업 폴더를 설정에서 바꿀 수 있게 하기, 사용량 캐시 읽기. 엔진 코드 안에서만 바뀝니다.</p></div></div>
+    <div class="step"><div class="n">2단계</div><div><h3>위젯: 보기만</h3><p>상태 읽기 모듈, 작업 표시줄의 점, 협업 페이지의 상태 카드·사용량 카드·대화 보기.</p></div></div>
+    <div class="step"><div class="n">3단계</div><div><h3>위젯: 조작</h3><p>모드 선택, 모델 선택, 작업 보내기, 멈추기, 엔진 시작 버튼.</p></div></div>
+    <div class="step"><div class="n">4단계</div><div><h3>지시자/작업자 역할</h3><p>엔진에서 계획→작업→검토 흐름 구현, 사용량 기반 자동 전환, 기록에 role·thread 추가.</p></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>정해야 할 것</h2>
+  <div class="card">
+    <ul class="clean">
+      <li><b>엔진을 어디에 둘지.</b> 추천: 이 위젯 저장소에 <code>collab-engine/</code>으로 옮기고 작업 폴더를 설정으로 받기. 그러면 위젯이 엔진을 직접 켤 수 있고, 알바 관리 앱 말고 다른 프로젝트에도 쓸 수 있습니다. 알바 관리 앱 저장소에는 실행 스크립트만 남깁니다.</li>
+      <li><b>검토 단계 횟수.</b> 추천: 지시자가 결과를 한 번 검토하고, 고칠 게 있으면 작업자에게 한 번 더 넘기기(최대 2회, 지금의 넘기기 제한과 같음).</li>
+      <li><b>작업자 권한.</b> 지금처럼 commit/push는 막고, 파일 수정과 테스트 실행만 허용. 바꿀 필요가 있는지 확인해 주세요.</li>
+    </ul>
+  </div>
+</section>
+
+</div>
+
+<script>
+(function(){
+  const reasons={
+    auto:'<span class="tag c">Claude 지시</span><span class="tag g">Gemini 작업</span> Gemini 여유가 76%로 Claude(62%)보다 14%p 많아서 Gemini가 작업해요',
+    claude:'<span class="tag c">Claude</span> 지시와 작업을 모두 Claude가 해요. Gemini에게 넘기지 않아요',
+    gemini:'<span class="tag g">Gemini</span> 지시와 작업을 모두 Gemini가 해요. Claude에게 넘기지 않아요'
+  };
+  const tgt={auto:'자동 배정',claude:'Claude에게',gemini:'Gemini에게'};
+  const roles={auto:['지시','작업'],claude:['지시·작업','쉬는 중'],gemini:['쉬는 중','지시·작업']};
+  const btns=document.querySelectorAll('.segc button');
+  function set(mode){
+    btns.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+    document.getElementById('m-reason').innerHTML=reasons[mode];
+    document.getElementById('m-tgt').textContent=tgt[mode];
+    document.getElementById('m-role-c').textContent=roles[mode][0];
+    document.getElementById('m-role-g').textContent=roles[mode][1];
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>set(b.dataset.mode)));
+  set('auto');
+})();
+</script>
