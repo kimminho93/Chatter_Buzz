@@ -906,6 +906,36 @@ fn antigravity_summary_exposes_every_group_and_window_as_limits() {
 }
 
 #[test]
+fn antigravity_main_gemini_group_listing_argon_among_its_models_fills_the_main_pool() {
+    let summary = serde_json::from_value(serde_json::json!({
+        "groups": [
+            {
+                "displayName": "Gemini Models",
+                "description": "Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash",
+                "buckets": [
+                    {"bucketId": "gemini-weekly", "displayName": "Weekly Limit Remaining", "window": "weekly", "remainingFraction": 0.9},
+                    {"bucketId": "gemini-5h", "displayName": "Five Hour Limit Remaining", "window": "5h", "remainingFraction": 0.95}
+                ]
+            },
+            {
+                "displayName": "Claude and GPT models",
+                "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B",
+                "buckets": [
+                    {"bucketId": "3p-weekly", "window": "weekly", "remainingFraction": 1.0},
+                    {"bucketId": "3p-5h", "window": "5h", "remainingFraction": 1.0}
+                ]
+            }
+        ]
+    }))
+    .unwrap();
+    let usage = antigravity::antigravity_usage_from_summary(summary).unwrap();
+    assert!(usage.session.available && usage.weekly.available);
+    assert!((usage.session.percentage - 5.0).abs() < 1e-4);
+    assert!((usage.weekly.percentage - 10.0).abs() < 1e-4);
+    assert!(usage.external_pool.is_some());
+}
+
+#[test]
 fn antigravity_argon_never_fills_the_main_pool_without_other_named_pools() {
     for (identity, bucket_identity) in [
         (

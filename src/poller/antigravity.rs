@@ -666,8 +666,22 @@ pub(super) fn is_antigravity_separate_gemini_group(group: &AntigravityQuotaSumma
     let is_argon = |value: Option<&str>| {
         value.is_some_and(|value| value.to_ascii_lowercase().contains("argon"))
     };
+    // A description lists the group's models ("Models within this group: A, B").
+    // The main Gemini group may include Argon among other models, so the
+    // description marks an Argon-only pool only when every listed model is Argon.
+    let description_is_argon_only = group.description.as_deref().is_some_and(|description| {
+        let models = description
+            .split_once(':')
+            .map_or(description, |(_, models)| models);
+        let mut models = models.split(',').map(str::trim).filter(|m| !m.is_empty());
+        let mut any = false;
+        models.all(|model| {
+            any = true;
+            is_argon(Some(model))
+        }) && any
+    });
     is_argon(group.display_name.as_deref())
-        || is_argon(group.description.as_deref())
+        || description_is_argon_only
         || group.buckets.as_ref().is_some_and(|buckets| {
             buckets.iter().any(|bucket| {
                 is_argon(bucket.bucket_id.as_deref()) || is_argon(bucket.display_name.as_deref())
