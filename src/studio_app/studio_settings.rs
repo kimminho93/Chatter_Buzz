@@ -6,7 +6,7 @@ impl StudioApp {
         let language = self.language();
         let mut changed = false;
         let mut requested_theme = None;
-        let mut open_theme_studio = false;
+        let mut open_page = None;
         let themes = self.available_themes();
         if let Some(error) = &self.settings_error {
             ui.colored_label(egui::Color32::from_rgb(196, 64, 64), error);
@@ -184,14 +184,48 @@ impl StudioApp {
                             });
                     },
                 );
+            });
+            section(ui, language.text("Customize & tools"), |ui| {
+                setting_row(
+                    ui,
+                    language.text("Theme Studio"),
+                    language.text("Create and edit widget themes"),
+                    |ui| {
+                        if ui.button(language.text("Open")).clicked() {
+                            open_page = Some(Page::Studio);
+                        }
+                    },
+                );
                 setting_separator(ui);
                 setting_row(
                     ui,
-                    language.text("Theme editor"),
-                    language.text("Create and edit themes"),
+                    language.text("Context Menus"),
+                    language.text("Edit the tray right-click menu"),
                     |ui| {
-                        if ui.button(language.text("Open Theme Studio")).clicked() {
-                            open_theme_studio = true;
+                        if ui.button(language.text("Open")).clicked() {
+                            open_page = Some(Page::ContextMenus);
+                        }
+                    },
+                );
+                setting_separator(ui);
+                setting_row(
+                    ui,
+                    language.text("Assets"),
+                    language.text("Images and fonts used by themes"),
+                    |ui| {
+                        if ui.button(language.text("Open")).clicked() {
+                            open_page = Some(Page::Assets);
+                        }
+                    },
+                );
+                setting_separator(ui);
+                setting_row(
+                    ui,
+                    language.text("Diagnostics"),
+                    language.text("Logs and status for troubleshooting"),
+                    |ui| {
+                        if ui.button(language.text("Open")).clicked() {
+                            open_page = Some(Page::Diagnostics);
                         }
                     },
                 );
@@ -213,8 +247,8 @@ impl StudioApp {
         if let Some(path) = requested_theme {
             self.request_activate_theme(path);
         }
-        if open_theme_studio {
-            self.page = Page::Studio;
+        if let Some(page) = open_page {
+            self.page = page;
         }
     }
 }

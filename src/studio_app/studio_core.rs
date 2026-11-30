@@ -981,7 +981,7 @@ impl StudioApp {
     }
 
     pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
-        const GITHUB_URL: &str = "https://github.com/CodeZeno/Claude-Code-Usage-Monitor";
+        const GITHUB_URL: &str = "https://github.com/kimminho93/Claude-Code-Usage-Monitor";
 
         let language = self.language();
         let full_height = ui.available_height();
@@ -1005,35 +1005,27 @@ impl StudioApp {
                             nav(
                                 ui,
                                 &mut self.page,
-                                Page::Settings,
-                                language.text("Settings"),
-                            );
-                            nav(
-                                ui,
-                                &mut self.page,
                                 Page::Collab,
                                 language.text("Collaboration"),
                             );
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::Studio,
-                                language.text("Theme Studio"),
+                            nav(ui, &mut self.page, Page::Solo, language.text("Single AI"));
+                            let settings_selected = matches!(
+                                self.page,
+                                Page::Settings
+                                    | Page::Studio
+                                    | Page::ContextMenus
+                                    | Page::Assets
+                                    | Page::Diagnostics
                             );
-                            nav(
+                            if crate::ui::components::navigation::navigation_item(
                                 ui,
-                                &mut self.page,
-                                Page::ContextMenus,
-                                language.text("Context Menus"),
-                            );
-                            nav(ui, &mut self.page, Page::Assets, language.text("Assets"));
-                            ui.separator();
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::Diagnostics,
-                                language.text("Diagnostics"),
-                            );
+                                settings_selected,
+                                language.text("Settings"),
+                            )
+                            .clicked()
+                            {
+                                self.page = Page::Settings;
+                            }
                             ui.allocate_ui_with_layout(
                                 ui.available_size(),
                                 egui::Layout::bottom_up(egui::Align::Min),
@@ -1092,9 +1084,38 @@ impl StudioApp {
                             });
                         ui.add_space(8.0);
                     }
+                    if matches!(
+                        self.page,
+                        Page::Studio | Page::ContextMenus | Page::Assets | Page::Diagnostics
+                    ) {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin {
+                                left: 12,
+                                right: 12,
+                                top: 8,
+                                bottom: 0,
+                            })
+                            .show(ui, |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(language.text("Back to settings"))
+                                                .size(13.0)
+                                                .color(muted()),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    self.page = Page::Settings;
+                                }
+                            });
+                    }
                     match self.page {
                         Page::Settings => self.settings_page(ui),
                         Page::Collab => self.collab_page(ui),
+                        Page::Solo => self.solo_page(ui),
                         Page::Studio => self.studio_page(ui),
                         Page::ContextMenus => self.context_menus_page(ui),
                         Page::Assets => self.assets_page(ui),

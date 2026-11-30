@@ -94,6 +94,18 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   ok(fs.readFileSync(path.join(DATA, 'jobs.jsonl'), 'utf8').indexOf(ask.json.id) >= 0, 'jobs.jsonl에 기록된다');
   ok((await req('GET', '/api/thread/..%2F..%2Fx')).status === 404, '이상한 묶음 id는 거절');
 
+  console.log('넘기기 파싱');
+  process.env.COLLAB_DATA_DIR = DATA;
+  var engineMod = require('./server.js');
+  var h1 = engineMod.parseHandoff('작업 완료\n@제미나이: 다음 단계를 진행해 줘');
+  var h2 = engineMod.parseHandoff('@CLAUDE: verify `src/main.rs`');
+  var h3 = engineMod.parseHandoff('@클로드: 확인 부탁해');
+  var h4 = engineMod.parseHandoff('@Gemini: check tests');
+  ok(h1 && engineMod.normalizeHandoffTarget(h1[1]) === 'gemini', 'parseHandoff + normalizeHandoffTarget: @제미나이 → gemini');
+  ok(h2 && engineMod.normalizeHandoffTarget(h2[1]) === 'claude', 'parseHandoff + normalizeHandoffTarget: @CLAUDE → claude');
+  ok(h3 && engineMod.normalizeHandoffTarget(h3[1]) === 'claude', 'parseHandoff + normalizeHandoffTarget: @클로드 → claude');
+  ok(h4 && engineMod.normalizeHandoffTarget(h4[1]) === 'gemini', 'parseHandoff + normalizeHandoffTarget: @Gemini → gemini');
+
   console.log('종료');
   var sd = await req('POST', '/api/shutdown', {}, T);
   ok(sd.status === 200, '/api/shutdown 응답');

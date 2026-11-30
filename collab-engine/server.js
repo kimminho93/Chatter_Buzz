@@ -257,9 +257,24 @@ function usageInput(w, u) {
   return { fresh: w.fresh, claude: w.claude, gemini: w.gemini, today: u };
 }
 
-function pickRoles(usage, lastWorker, availability) {
+function pickRoles(usage, lastWorker, availability, pinned) {
   usage = usage || {};
   var avail = availability || { claude: true, gemini: true };
+
+  // 사용자가 작업자를 지정했으면 사용량 비교보다 우선한다(쓸 수 있을 때만).
+  if (pinned === 'claude' || pinned === 'gemini') {
+    var mate = OTHER[pinned];
+    if (avail[pinned] && avail[mate]) {
+      return { director: mate, worker: pinned, solo: false, pinned: true, reason: '사용자 지정 → ' + NAME[pinned] + '가 작업, ' + NAME[mate] + '가 지시' };
+    }
+    if (avail[pinned]) {
+      return { director: null, worker: pinned, solo: true, pinned: true, reason: NAME[mate] + ' 사용 불가 → 지정한 ' + NAME[pinned] + ' 단독' };
+    }
+    var fb = pickRoles(usage, lastWorker, availability);
+    fb.reason = '지정한 ' + NAME[pinned] + ' 사용 불가 → ' + fb.reason;
+    return fb;
+  }
+
   var fresh = !!usage.fresh;
   var hc = usage.claude && typeof usage.claude.headroom === 'number' ? usage.claude.headroom : null;
   var hg = usage.gemini && typeof usage.gemini.headroom === 'number' ? usage.gemini.headroom : null;
@@ -342,7 +357,7 @@ function pickAgent(target, prefer) {
 function newJob(o) {
   var j = {
     id: 'j' + (seq++).toString(36), at: Date.now(), prompt: o.prompt, target: o.target || 'auto', cont: !!o.cont,
-    parent: o.parent || '', thread: o.thread || '', depth: o.depth || 0, from: o.from || 'user', prefer: o.prefer || '', status: 'queued',
+    parent: o.parent || '', thread: o.thread || '', depth: o.depth || 0, from: o.from || 'user', prefer: o.prefer || '', worker: o.worker || '', status: 'queued',
     role: o.role || '', phase: o.phase || '', round: o.round || 0, verdict: '',
     agent: '', model: '', workspace: o.workspace ? path.resolve(o.workspace) : workspaceOf(), reason: o.reason || '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
   };
@@ -544,16 +559,16 @@ function pump() {
       if (!job.reason) job.reason = fallbackPick.reason;
     }
   } else if (job.from === 'user' && job.target === 'auto') {
-    var roles = pickRoles(usageInput(), lastAuto, { claude: available('claude'), gemini: available('gemini') });
+    var roles = pickRoles(usageInput(), lastAuto, { claude: available('claude'), gemini: available('gemini') }, job.worker);
     job.reason = roles.reason;
     if (roles.solo) {
       job.role = '';
       job.phase = 'work';
       job.round = 0;
       startAgent = roles.worker;
-      if (available(roles.worker)) lastAuto = roles.worker;
+      if (available(roles.worker) && !roles.pinned) lastAuto = roles.worker;
     } else {
-      lastAuto = roles.worker;
+      if (!roles.pinned) lastAuto = roles.worker;   // 지정은 다음 자동 배정의 '유지' 기준을 흔들지 않는다
       threadRoles[job.thread] = { director: roles.director, worker: roles.worker, rootPrompt: job.prompt, planReply: '', files: [] };
       job.role = 'director';
       job.phase = 'plan';
@@ -622,6 +637,25 @@ function pump() {
             delete threadRoles[job.thread];
           }
         }
+      } else if (r.ok && !job.stopped && job.depth < MAX_HANDOFF) {
+        var handoffMatch = parseHandoff(job.reply);
+        if (handoffMatch) {
+          var nextTarget = normalizeHandoffTarget(handoffMatch[1]);
+          if (nextTarget && nextTarget !== agent) {
+            newJob({
+              prompt: handoffMatch[2].trim(),
+              target: nextTarget,
+              parent: job.id,
+              thread: job.thread,
+              depth: job.depth + 1,
+              from: agent,
+              front: true,
+              workspace: job.workspace,
+              reason: NAME[agent] + ' → ' + NAME[nextTarget] + ' 넘김'
+            });
+            job.handoff = nextTarget;
+          }
+        }
       }
       finish(job);
     });
@@ -643,6 +677,13 @@ function parseHandoff(reply) {
   var last = (lines[lines.length - 1] || '').trim().replace(/^`|`$/g, '');
   var m = /^@(claude|클로드|제미나이|gemini)\s*[:：]\s*(.+)$/i.exec(last);
   return m && m[2].trim().length > 3 ? m : null;
+}
+
+function normalizeHandoffTarget(raw) {
+  var t = String(raw || '').trim().toLowerCase();
+  if (t === 'claude' || t === '클로드') return 'claude';
+  if (t === 'gemini' || t === '제미나이') return 'gemini';
+  return '';
 }
 
 function stopRunning() {
@@ -982,7 +1023,8 @@ var server = http.createServer(function (req, res) {
         if (!prompt || prompt.length > 20000) return sendJson(res, 400, { error: '요청 내용이 비었거나 너무 깁니다' });
         var mode = loadSettings().mode;
         var target = MODES.indexOf(b.target) >= 0 ? b.target : mode;   // 보낼 때 고르지 않으면 설정의 방식을 따른다
-        var j = newJob({ prompt: prompt, target: target, cont: !!b.cont });
+        var worker = target === 'auto' && (b.worker === 'claude' || b.worker === 'gemini') ? b.worker : '';   // 협업에서 작업자 지정(없으면 자동)
+        var j = newJob({ prompt: prompt, target: target, cont: !!b.cont, worker: worker });
         sendJson(res, 200, { id: j.id });
       });
     }
@@ -1061,6 +1103,7 @@ module.exports = {
   pickRoles: pickRoles,
   parseVerdict: parseVerdict,
   parseHandoff: parseHandoff,
+  normalizeHandoffTarget: normalizeHandoffTarget,
   snapshotFiles: snapshotFiles,
   changedSince: changedSince,
   readHistory: readHistory,

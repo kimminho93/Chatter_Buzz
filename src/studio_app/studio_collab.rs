@@ -100,6 +100,9 @@ pub(super) struct CollabView {
     dismissed_gitignore: HashSet<String>,
     composer_height: f32,
     ime_composing: bool,
+    solo: bool,
+    solo_target: String,
+    worker_pick: &'static str,
 }
 
 impl CollabView {
@@ -124,6 +127,9 @@ impl CollabView {
             dismissed_gitignore: HashSet::new(),
             composer_height: 116.0,
             ime_composing: false,
+            solo: false,
+            solo_target: "claude".into(),
+            worker_pick: "auto",
         }
     }
 
@@ -395,11 +401,41 @@ fn agent_remaining_percent(state: &EngineState, id: &str) -> Option<u32> {
         .map(|pct| pct.clamp(0.0, 100.0).round() as u32)
 }
 
-fn short_role_hint(language: LanguageId, state: &EngineState) -> Option<String> {
-    let auto = state.settings.mode.is_empty() || state.settings.mode == "auto";
-    if !auto {
-        return None;
+/// Request body for `/api/ask`. The target is always explicit so the engine's
+/// saved `mode` setting never decides which tab a conversation belongs to.
+fn ask_body(view: &CollabView, prompt: String) -> serde_json::Value {
+    if view.solo {
+        let target = if view.solo_target == "gemini" {
+            "gemini"
+        } else {
+            "claude"
+        };
+        serde_json::json!({ "prompt": prompt, "target": target })
+    } else if view.worker_pick == "auto" {
+        serde_json::json!({ "prompt": prompt, "target": "auto" })
+    } else {
+        serde_json::json!({ "prompt": prompt, "target": "auto", "worker": view.worker_pick })
     }
+}
+
+/// Role hint for a worker the user pinned; `None` while the pick is automatic.
+fn worker_pick_hint(language: LanguageId, pick: &str) -> Option<String> {
+    let director = match pick {
+        "claude" => "gemini",
+        "gemini" => "claude",
+        _ => return None,
+    };
+    Some(
+        language
+            .text("{worker} works, {director} directs")
+            .replace("{worker}", agent_name(pick))
+            .replace("{director}", agent_name(director)),
+    )
+}
+
+// The collaboration tab always sends `target: "auto"`, so the saved engine
+// mode no longer hides this hint.
+fn short_role_hint(language: LanguageId, state: &EngineState) -> Option<String> {
     let roles = state.roles.as_ref()?;
     if roles.worker.is_empty() {
         return None;
@@ -946,6 +982,16 @@ fn show_notice_banner(ui: &mut egui::Ui, notice: &Notice) {
 
 impl StudioApp {
     pub(super) fn collab_page(&mut self, ui: &mut egui::Ui) {
+        self.collab.solo = false;
+        self.render_collab_page(ui);
+    }
+
+    pub(super) fn solo_page(&mut self, ui: &mut egui::Ui) {
+        self.collab.solo = true;
+        self.render_collab_page(ui);
+    }
+
+    fn render_collab_page(&mut self, ui: &mut egui::Ui) {
         let language = self.language();
         let owner = self.owner;
         let view = &mut self.collab;
@@ -1093,6 +1139,7 @@ fn collab_connected(
         let chat_h = (total_h - reserved).max(80.0);
 
         // (2) Scrollable conversation area
+        let filtered_state = filter_state_for_tab(state, view.solo);
         ui.allocate_ui_with_layout(
             egui::vec2(width, chat_h),
             egui::Layout::top_down(egui::Align::Min),
@@ -1100,7 +1147,7 @@ fn collab_connected(
                 ui.set_width(width);
                 ui.set_min_height(chat_h);
                 ui.set_max_height(chat_h);
-                collab_conversation(ui, language, view, state);
+                collab_conversation(ui, language, view, &filtered_state);
             },
         );
 
@@ -1129,6 +1176,37 @@ fn collab_connected(
             pill_clicked,
         );
     }
+}
+
+fn filter_state_for_tab(state: &EngineState, solo: bool) -> EngineState {
+    let allowed_threads: HashSet<String> = state
+        .threads()
+        .into_iter()
+        .filter_map(|(thread_id, jobs)| {
+            let first = jobs.first()?;
+            let matches = if solo {
+                matches!(first.target.as_str(), "claude" | "gemini")
+            } else {
+                first.target == "auto"
+            };
+            matches.then_some(thread_id)
+        })
+        .collect();
+    let keep = |job: &Job| {
+        let tid = if job.thread.is_empty() {
+            job.id.as_str()
+        } else {
+            job.thread.as_str()
+        };
+        allowed_threads.contains(tid)
+    };
+    let mut filtered = state.clone();
+    filtered.jobs.retain(&keep);
+    filtered.queue.retain(&keep);
+    if filtered.running.as_ref().is_some_and(|job| !keep(job)) {
+        filtered.running = None;
+    }
+    filtered
 }
 
 fn pick_folder(ui: &egui::Ui, language: LanguageId, owner: isize, view: &CollabView) {
@@ -2473,29 +2551,37 @@ fn collab_composer(
                             );
                         });
 
-                    // Bottom bar: mode segment + short role hint on left; Send button on right
+                    // Bottom bar: solo AI selector or collaboration role hint on left; Send button on right
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
-                        let options = [
-                            ("auto", language.text("Auto")),
-                            ("claude", language.text("Claude only")),
-                            ("gemini", language.text("Gemini only")),
-                        ];
-                        let selected = if state.settings.mode.is_empty() {
-                            "auto"
+                        if view.solo {
+                            let options = [("claude", "Claude"), ("gemini", "Gemini")];
+                            let selected = if view.solo_target == "gemini" {
+                                "gemini"
+                            } else {
+                                "claude"
+                            };
+                            if let Some(target) =
+                                segmented(ui, &options, selected, !view.is_acting())
+                            {
+                                view.solo_target = target.to_owned();
+                            }
                         } else {
-                            state.settings.mode.as_str()
-                        };
-                        if let Some(mode) = segmented(ui, &options, selected, !view.is_acting()) {
-                            let body = serde_json::json!({ "mode": mode });
-                            view.act(ui.ctx(), move || {
-                                crate::collab::post("/api/settings", &body, CONTROL_TIMEOUT)
-                                    .map(|_| None)
-                                    .map_err(|error| control_error(language, error))
-                            });
-                        }
-                        if let Some(hint) = short_role_hint(language, state) {
-                            ui.label(egui::RichText::new(hint).size(11.5).color(muted()));
+                            let options = [
+                                ("auto", language.text("Auto")),
+                                ("claude", language.text("Claude works")),
+                                ("gemini", language.text("Gemini works")),
+                            ];
+                            if let Some(pick) =
+                                segmented(ui, &options, view.worker_pick, !view.is_acting())
+                            {
+                                view.worker_pick = pick;
+                            }
+                            if let Some(hint) = worker_pick_hint(language, view.worker_pick)
+                                .or_else(|| short_role_hint(language, state))
+                            {
+                                ui.label(egui::RichText::new(hint).size(11.5).color(muted()));
+                            }
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2509,7 +2595,7 @@ fn collab_composer(
                             if (send_clicked || enter_send) && can_send {
                                 let prompt = view.draft.trim().to_owned();
                                 view.draft.clear();
-                                let body = serde_json::json!({ "prompt": prompt });
+                                let body = ask_body(view, prompt);
                                 view.act(ui.ctx(), move || {
                                     crate::collab::post("/api/ask", &body, CONTROL_TIMEOUT)
                                         .map(|_| None)
@@ -2686,8 +2772,32 @@ mod tests {
             Some("Gemini working alone")
         );
 
-        state.settings.mode = "gemini".into();
+        state.roles = None;
         assert_eq!(short_role_hint(english, &state), None);
+    }
+
+    #[test]
+    fn ask_body_is_explicit_per_tab() {
+        let mut view = CollabView::new();
+        let body = ask_body(&view, "hi".into());
+        assert_eq!(body["target"], "auto");
+        assert!(body.get("worker").is_none());
+
+        view.worker_pick = "gemini";
+        let body = ask_body(&view, "hi".into());
+        assert_eq!(body["target"], "auto");
+        assert_eq!(body["worker"], "gemini");
+        assert_eq!(
+            worker_pick_hint(LanguageId::English, "gemini").as_deref(),
+            Some("Gemini works, Claude directs")
+        );
+        assert_eq!(worker_pick_hint(LanguageId::English, "auto"), None);
+
+        view.solo = true;
+        view.solo_target = "gemini".into();
+        let body = ask_body(&view, "hi".into());
+        assert_eq!(body["target"], "gemini");
+        assert!(body.get("worker").is_none());
     }
 
     #[test]
@@ -2997,5 +3107,42 @@ mod tests {
             claude_rect,
             gemini_rect
         );
+    }
+
+    #[test]
+    fn filter_state_separates_solo_and_collab_threads() {
+        let state = EngineState {
+            jobs: vec![
+                Job {
+                    id: "1".into(),
+                    thread: "t-collab".into(),
+                    target: "auto".into(),
+                    at: 1.0,
+                    ..Default::default()
+                },
+                Job {
+                    id: "2".into(),
+                    thread: "t-collab".into(),
+                    target: "gemini".into(),
+                    at: 2.0,
+                    ..Default::default()
+                },
+                Job {
+                    id: "3".into(),
+                    thread: "t-solo".into(),
+                    target: "claude".into(),
+                    at: 3.0,
+                    ..Default::default()
+                },
+            ],
+            ..EngineState::default()
+        };
+        let collab = filter_state_for_tab(&state, false);
+        assert_eq!(collab.jobs.len(), 2);
+        assert!(collab.jobs.iter().all(|j| j.thread == "t-collab"));
+
+        let solo = filter_state_for_tab(&state, true);
+        assert_eq!(solo.jobs.len(), 1);
+        assert_eq!(solo.jobs[0].thread, "t-solo");
     }
 }

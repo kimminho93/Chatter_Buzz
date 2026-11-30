@@ -43,6 +43,17 @@ ok(typeof r1.reason === 'string' && r1.reason.indexOf('Gemini가 작업, Claude�
 var r2 = pickRoles({ fresh: true, claude: { headroom: 80 }, gemini: { headroom: 40 } }, '', BOTH);
 ok(r2.worker === 'claude' && r2.director === 'gemini' && r2.solo === false, 'Claude 여유가 더 많으면 Claude 작업, Gemini 지시');
 
+console.log('pickRoles — 사용자가 작업자 지정');
+var USAGE_G = { fresh: true, claude: { headroom: 20 }, gemini: { headroom: 90 } };
+var p1 = pickRoles(USAGE_G, 'gemini', BOTH, 'claude');
+ok(p1.worker === 'claude' && p1.director === 'gemini' && !p1.solo && p1.pinned, '여유와 상관없이 지정한 Claude가 작업, Gemini가 지시');
+var p2 = pickRoles(USAGE_G, '', { claude: true, gemini: false }, 'claude');
+ok(p2.worker === 'claude' && p2.solo && p2.pinned, '상대가 사용 불가면 지정한 쪽 단독');
+var p3 = pickRoles(USAGE_G, '', { claude: false, gemini: true }, 'claude');
+ok(p3.worker === 'gemini' && !p3.pinned && /지정한 Claude 사용 불가/.test(p3.reason), '지정한 쪽이 사용 불가면 자동 배정으로 돌아가고 이유에 적는다');
+var p4 = pickRoles(USAGE_G, '', BOTH, 'codex');
+ok(p4.worker === 'gemini' && !p4.pinned, '모르는 지정값은 무시하고 자동 배정');
+
 console.log('pickRoles — 흔들림 방지 (10%p)');
 var r3 = pickRoles({ fresh: true, claude: { headroom: 60 }, gemini: { headroom: 69 } }, 'claude', BOTH);
 ok(r3.worker === 'claude' && r3.director === 'gemini' && r3.solo === false, '차이 9%p(<10%p)이면 lastWorker(claude)를 유지한다');

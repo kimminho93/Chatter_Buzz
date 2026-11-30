@@ -267,6 +267,7 @@ fn run_dashboard(
 enum Page {
     Settings,
     Collab,
+    Solo,
     Studio,
     ContextMenus,
     Assets,

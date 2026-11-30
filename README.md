@@ -41,13 +41,17 @@ Claude Code credentials can be detected from the CLI, Claude desktop app, or WSL
 
 ## Installation
 
-Install the latest release with WinGet:
+Download the latest modified executable directly from this repository:
+
+- Direct download: [`claude-code-usage-monitor.exe`](https://github.com/kimminho93/Claude-Code-Usage-Monitor/releases/latest/download/claude-code-usage-monitor.exe)
+- All releases: [GitHub Releases](https://github.com/kimminho93/Claude-Code-Usage-Monitor/releases)
+- Publishing a new release: bump the version in `Cargo.toml` → `git tag vX.Y.Z` → `git push origin vX.Y.Z` → GitHub Actions builds and attaches `claude-code-usage-monitor.exe`.
+
+To install the **original upstream version** (CodeZeno) with WinGet instead:
 
 ```powershell
 winget install CodeZeno.ClaudeCodeUsageMonitor
 ```
-
-Alternatively, download `claude-code-usage-monitor.exe` from [GitHub Releases](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/releases).
 
 Chocolatey packaging is prepared for publication to the community repository;
 availability depends on its first submission being approved. See

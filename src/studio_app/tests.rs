@@ -777,7 +777,14 @@ fn diagnostics_page_has_logging_controls_and_menu_version() {
         collect_text(&shape.shape, &mut text);
     }
     output.textures_delta.clear();
-    assert!(text.find("Assets").unwrap() < text.find("Diagnostics").unwrap());
+    // Menu is Collaboration · Single AI · Settings; Diagnostics is reached from Settings.
+    let collab = text.find("Collaboration").unwrap();
+    let solo = text.find("Single AI").unwrap();
+    let settings = text.find("Settings").unwrap();
+    assert!(collab < solo && solo < settings);
+    assert!(text.contains("Back to settings"));
+    assert!(!text.contains("Theme Studio"));
+    assert!(!text.contains("Context Menus"));
     assert!(text.contains(&format!("v{}", env!("CARGO_PKG_VERSION"))));
     assert!(text.contains("Logging"));
     assert!(text.contains("Write diagnostic events to"));
