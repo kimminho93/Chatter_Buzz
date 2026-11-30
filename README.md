@@ -1,8 +1,8 @@
-# Claude Code Usage Monitor
+# Chatter_Buzz
 
-> **이 저장소는 수정 버전입니다.** 원본은 [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor)이며, MIT 라이선스에 따라 수정해 공개합니다. 공식 버전이 아닙니다.
+> **이 저장소는 [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor)를 기반으로 대폭 확장한 독립 프로젝트입니다.** 원본은 MIT 라이선스에 따라 공개되어 있으며, 본 프로젝트 역시 MIT 라이선스를 따릅니다.
 >
-> **This is a modified version** of [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor), shared under its MIT License. It is not the official release.
+> **Chatter_Buzz** is an independent project extended from [CodeZeno/Claude-Code-Usage-Monitor](https://github.com/CodeZeno/Claude-Code-Usage-Monitor), shared under its MIT License.
 >
 > 변경 사항 / Changes:
 > - **Antigravity Gemini 사용량 표시 수정** — Gemini 4 Argon이 메인 "Gemini Models" 그룹에 포함된 뒤로 Gemini 사용량이 표시되지 않던 문제를 고쳤습니다. / Fixes Gemini usage not showing after Google moved Gemini 4 Argon into the main quota group.
@@ -41,11 +41,11 @@ Claude Code credentials can be detected from the CLI, Claude desktop app, or WSL
 
 ## Installation
 
-Download the latest modified executable directly from this repository:
+Download the latest `Chatter_Buzz.exe` directly from this repository:
 
-- Direct download: [`claude-code-usage-monitor.exe`](https://github.com/kimminho93/Claude-Code-Usage-Monitor/releases/latest/download/claude-code-usage-monitor.exe)
-- All releases: [GitHub Releases](https://github.com/kimminho93/Claude-Code-Usage-Monitor/releases)
-- Publishing a new release: bump the version in `Cargo.toml` → `git tag vX.Y.Z` → `git push origin vX.Y.Z` → GitHub Actions builds and attaches `claude-code-usage-monitor.exe`.
+- Direct download: [`Chatter_Buzz.exe`](https://github.com/kimminho93/Chatter_Buzz/releases/latest/download/Chatter_Buzz.exe)
+- All releases: [GitHub Releases](https://github.com/kimminho93/Chatter_Buzz/releases)
+- Publishing a new release: bump the version in `Cargo.toml` → `git tag vX.Y.Z` → `git push origin vX.Y.Z` → GitHub Actions builds and attaches `Chatter_Buzz.exe`.
 
 To install the **original upstream version** (CodeZeno) with WinGet instead:
 

@@ -69,6 +69,22 @@ impl StudioApp {
                         language.text(descriptor.display_name),
                         language.text(descriptor.settings_description),
                         |ui| {
+                            if let Some(tool) = crate::collab::CliTool::from_provider(descriptor.id)
+                            {
+                                let installed = crate::collab::find_cli_executable(tool).is_some();
+                                let label = if installed {
+                                    language.text("Sign in")
+                                } else {
+                                    language.text("Install & Sign in")
+                                };
+                                if ui.button(label).clicked() {
+                                    if let Err(error) =
+                                        crate::collab::launch_cli_setup_or_login(tool)
+                                    {
+                                        self.settings_error = Some(error);
+                                    }
+                                }
+                            }
                             let mut enabled = self.settings.provider_enabled(descriptor.id);
                             if Toggle::new(&mut enabled)
                                 .labels(language.text("Enabled"), language.text("Disabled"))

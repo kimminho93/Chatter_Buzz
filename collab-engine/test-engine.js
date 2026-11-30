@@ -107,15 +107,17 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   var ids3 = (st3.json.agents || []).map(function (a) { return a.id; });
   ok(ids3.join(',') === 'claude,codex,gemini,cursor', '켠 AI가 위젯 순서대로 agents에 들어온다: ' + ids3.join(','));
   var codex = (st3.json.agents || []).filter(function (a) { return a.id === 'codex'; })[0];
-  ok(codex && codex.supported === false && codex.problem === '협업 CLI 미지원' && codex.headroom === 70, 'Codex는 미지원 표시와 위젯 사용량(70% 남음)을 함께 준다');
+  ok(codex && codex.supported === true && codex.headroom === 70, 'Codex는 실행 지원(supported=true)과 위젯 사용량(70% 남음)을 함께 준다');
+  var cursor = (st3.json.agents || []).filter(function (a) { return a.id === 'cursor'; })[0];
+  ok(cursor && cursor.supported === false && cursor.problem === '협업 CLI 미지원', 'Cursor는 미지원 표시를 준다');
   ok(st3.json.agents.filter(function (a) { return a.id === 'claude'; })[0].supported === true, 'Claude는 실행 가능(supported=true)');
   ok(st3.json.usage.codex && st3.json.usage.codex.headroom === 70, 'usage에도 Codex가 들어 있다');
-  var askCodex = await req('POST', '/api/ask', { prompt: '테스트', target: 'codex' }, T);
-  ok(askCodex.status === 400 && /Codex은\(는\) 아직 협업\/단일 실행을 지원하지 않아요/.test(askCodex.json.error), '미지원 AI에 단일 요청하면 400과 안내');
+  var askCursor = await req('POST', '/api/ask', { prompt: '테스트', target: 'cursor' }, T);
+  ok(askCursor.status === 400 && /Cursor은\(는\) 아직 협업\/단일 실행을 지원하지 않아요/.test(askCursor.json.error), '미지원 AI에 단일 요청하면 400과 안내');
   var askWorker = await req('POST', '/api/ask', { prompt: '테스트', target: 'auto', worker: 'cursor' }, T);
   ok(askWorker.status === 400 && /Cursor/.test(askWorker.json.error), '미지원 AI를 작업자로 지정하면 400과 안내');
   ok((await req('POST', '/api/ask', { prompt: '테스트', target: 'nobody' }, T)).status === 400, '없는 대상은 거절');
-  ok((await req('POST', '/api/settings', { mode: 'codex' }, T)).status === 400, '미지원 AI를 기본 방식으로 고를 수 없다');
+  ok((await req('POST', '/api/settings', { mode: 'cursor' }, T)).status === 400, '미지원 AI를 기본 방식으로 고를 수 없다');
 
   fs.writeFileSync(APP_SETTINGS, JSON.stringify({ show_claude_code: true, show_antigravity_gemini: false, show_antigravity: true }));
   await wait(1100);
@@ -124,11 +126,11 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   var askOff = await req('POST', '/api/ask', { prompt: '테스트', target: 'gemini' }, T);
   ok(askOff.status === 400 && /꺼져/.test(askOff.json.error), '꺼진 AI에 단일 요청하면 400');
 
-  // 실행 가능한 AI(Claude·Gemini)를 모두 끄고 미지원 AI만 켜면 협업 요청도 막혀야 한다
-  fs.writeFileSync(APP_SETTINGS, JSON.stringify({ show_claude_code: false, show_antigravity_gemini: false, show_antigravity: false, show_codex: true }));
+  // 실행 가능한 AI(Claude·Codex·Gemini)를 모두 끄고 미지원 AI만 켜면 협업 요청도 막혀야 한다
+  fs.writeFileSync(APP_SETTINGS, JSON.stringify({ show_claude_code: false, show_codex: false, show_antigravity_gemini: false, show_antigravity: false, show_cursor: true }));
   await wait(1100);
   var st5 = await req('GET', '/api/state');
-  ok(st5.json.agents.map(function (a) { return a.id; }).join(',') === 'codex', '미지원 AI만 켜면 목록에 그것만 있다');
+  ok(st5.json.agents.map(function (a) { return a.id; }).join(',') === 'cursor', '미지원 AI만 켜면 목록에 그것만 있다');
   var askNone = await req('POST', '/api/ask', { prompt: '테스트', target: 'auto' }, T);
   ok(askNone.status === 400 && /협업을 실행할 수 있는 AI/.test(askNone.json.error), '실행 가능한 AI가 없으면 협업 요청은 400과 안내');
   fs.unlinkSync(APP_SETTINGS);
@@ -144,6 +146,83 @@ function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   ok(h2 && engineMod.normalizeHandoffTarget(h2[1]) === 'claude', 'parseHandoff + normalizeHandoffTarget: @CLAUDE → claude');
   ok(h3 && engineMod.normalizeHandoffTarget(h3[1]) === 'claude', 'parseHandoff + normalizeHandoffTarget: @클로드 → claude');
   ok(h4 && engineMod.normalizeHandoffTarget(h4[1]) === 'gemini', 'parseHandoff + normalizeHandoffTarget: @Gemini → gemini');
+  var h5 = engineMod.parseHandoff('@gpt: 테스트 코드를 작성해 줘');
+  var h6 = engineMod.parseHandoff('@코덱스: 빌드 확인 부탁해');
+  ok(h5 && engineMod.normalizeHandoffTarget(h5[1]) === 'codex', 'parseHandoff + normalizeHandoffTarget: @gpt → codex');
+  ok(h6 && engineMod.normalizeHandoffTarget(h6[1]) === 'codex', 'parseHandoff + normalizeHandoffTarget: @코덱스 → codex');
+
+  console.log('Codex JSONL 결과 파싱');
+  var codexJsonl = [
+    JSON.stringify({ type: 'thread.started', thread_id: 'thr_abc123' }),
+    JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Codex 응답입니다.' } }),
+    JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1200, cached_input_tokens: 400, output_tokens: 150 } })
+  ].join('\n');
+  var codexRes = engineMod.parseResult('codex', codexJsonl, '', null);
+  ok(codexRes.ok === true && codexRes.session === 'thr_abc123' && codexRes.reply === 'Codex 응답입니다.' && codexRes.usage.input === 1200 && codexRes.usage.cacheRead === 400 && codexRes.usage.output === 150, 'Codex JSONL 스트림에서 세션·응답·토큰을 파싱한다');
+  ok(engineMod.isSessionError('codex', { ok: false, raw: 'Error: thread "thr_000" not found', problem: '' }, { code: 1 }) === true, 'isSessionError: Codex thread not found → true');
+
+  console.log('세션 이어쓰기');
+  engineMod.clearSessions('all');
+  engineMod.saveAgentSession('gemini', { target: 'gemini' }, 'solo-gem-1');
+  engineMod.saveAgentSession('gemini', { target: 'auto' }, 'collab-gem-1');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'gemini', cont: true }) === 'solo-gem-1', '단일 탭 세션은 soloSession을 이어쓴다');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'auto', cont: true }) === 'collab-gem-1', '협업 탭 세션은 collabSession을 이어쓴다');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'gemini', cont: false }) === '', 'cont=false면 세션을 이어쓰지 않는다');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'auto', sessionId: 'thread-s1', cont: false }) === 'thread-s1', '스레드 명시 sessionId가 우선한다');
+  engineMod.clearSessions('solo', 'gemini');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'gemini', cont: true }) === '', 'solo 세션만 초기화된다');
+  ok(engineMod.sessionIdForJob('gemini', { target: 'auto', cont: true }) === 'collab-gem-1', 'collab 세션은 유지된다');
+  var ns = await req('POST', '/api/new-session', { scope: 'solo', agent: 'gemini' }, T);
+  ok(ns.status === 200 && ns.json && ns.json.ok === true, '/api/new-session 응답');
+  ok((await req('POST', '/api/new-session', { scope: 'all' })).status === 403, '토큰 없이 /api/new-session은 거절');
+
+  // clearSessions 뒤에 시작 시각이 더 이른 작업의 saveAgentSession은 무시된다
+  engineMod.clearSessions('solo', 'claude');
+  engineMod.saveAgentSession('claude', { target: 'claude', started: Date.now() - 5000 }, 'stale-session');
+  ok(engineMod.sessionIdForJob('claude', { target: 'claude', cont: true }) === '', 'clearSessions 이전에 시작한 작업은 세션을 되살리지 못한다');
+
+  console.log('세션 오류 판정 및 한도 정규식');
+  var sesRes = engineMod.parseResult('claude', '', 'No conversation found with session ID: abc', { code: 1 });
+  ok(sesRes.ok === false && sesRes.problem === '' && /No conversation found with session ID/i.test(sesRes.raw), 'parseResult: Claude 세션 없음 오류는 raw에 보존되고 problem은 빈 문자열');
+  ok(engineMod.isSessionError('claude', sesRes, { code: 1 }) === true, 'isSessionError: Claude 세션 없음 문구 → true');
+  ok(engineMod.isSessionError('claude', sesRes, { code: 1, killed: true }) === false, 'isSessionError: 시간 초과(killed) → false');
+  ok(engineMod.isSessionError('claude', { ok: false, raw: 'SyntaxError: unexpected token', problem: '' }, { code: 1 }) === false, 'isSessionError: 일반 실패 문구 → false');
+  ok(engineMod.isSessionError('claude', { ok: false, raw: 'No conversation found with session ID: x', problem: '로그인 필요' }, { code: 1 }) === false, 'isSessionError: 로그인 문제 → false');
+  var genErr = engineMod.parseResult('claude', JSON.stringify({ is_error: true, result: 'Failed to generate response' }), '', null);
+  ok(genErr.ok === false && genErr.problem === '', '한도 정규식: "Failed to generate response"는 사용 한도로 오탐하지 않는다');
+  var limErr = engineMod.parseResult('claude', JSON.stringify({ is_error: true, result: 'Claude usage limit reached' }), '', null);
+  ok(limErr.ok === false && limErr.problem === '사용 한도', '한도 정규식: "Claude usage limit reached"는 사용 한도로 판정한다');
+
+  console.log('내부 세션 비우기');
+  engineMod.clearSessions('all');   // 사용자가 「새 대화」를 누른 뒤에
+  await wait(5);
+  var fbJob = { target: 'claude', scope: 'solo', cont: true, started: Date.now() };   // 시작한 작업
+  engineMod.clearSessions('solo', 'claude', { internal: true });
+  engineMod.saveAgentSession('claude', fbJob, 'FALLBACK-SESSION', { input: 10 });
+  ok(engineMod.sessionIdForJob('claude', { target: 'claude', scope: 'solo', cont: true }) === 'FALLBACK-SESSION', '세션 폴백 뒤 그 작업이 새로 받은 세션은 저장된다');
+  await wait(5);
+  engineMod.clearSessions('solo', 'claude');
+  engineMod.saveAgentSession('claude', fbJob, 'STALE-SESSION', { input: 10 });
+  ok(engineMod.sessionIdForJob('claude', { target: 'claude', scope: 'solo', cont: true }) === '', '「새 대화」 뒤에는 그 전에 시작한 작업의 세션을 저장하지 않는다');
+  engineMod.clearSessions('all');
+
+  console.log('단일 자동(solo-auto)');
+  await wait(1100);   // 앞에서 지운 위젯 설정(Codex만 켬)의 1초 캐시가 풀린 뒤 보낸다
+  var askSoloAuto = await req('POST', '/api/ask', { prompt: '빠른 질문', target: 'solo-auto', cont: true }, T);
+  ok(askSoloAuto.status === 200 && askSoloAuto.json && askSoloAuto.json.id, 'target="solo-auto" 요청이 200으로 접수된다');
+  var soloJob = null;
+  for (var si = 0; si < 30 && !(soloJob && (soloJob.status === 'failed' || soloJob.status === 'done')); si++) {
+    await wait(100);
+    var stSolo = await req('GET', '/api/state');
+    soloJob = (stSolo.json.jobs || []).filter(function (j) { return j.id === askSoloAuto.json.id; })[0];
+  }
+  ok(soloJob && soloJob.scope === 'solo' && soloJob.role === '' && soloJob.phase === '', 'solo-auto 작업은 scope="solo"이며 역할/단계 없이 단일 실행된다');
+
+  console.log('세션 재사용 프롬프트 축소');
+  var fullPrompt = engineMod.preamble('claude', { workspace: WS, prompt: '첫 질문' }, false);
+  var resumedPrompt = engineMod.preamble('claude', { workspace: WS, prompt: '후속 질문' }, true);
+  ok(fullPrompt.indexOf('[규칙]') >= 0, '새 세션(resuming=false) 프롬프트에는 [규칙]이 들어 있다');
+  ok(resumedPrompt.indexOf('[규칙]') < 0 && resumedPrompt.indexOf('같은 대화를 이어서 진행한다') >= 0, '이어쓰기(resuming=true) 프롬프트에서는 [규칙]이 빠지고 짧은 안내만 들어간다');
 
   console.log('켠 AI 계산');
   ok(engineMod.enabledFrom(null).join(',') === 'claude,gemini', '위젯 설정이 없으면 Claude·Gemini');

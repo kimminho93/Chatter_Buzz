@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindowAsync, MB_ICONERROR, MB_OK, SW_RESTORE, WM_CLOSE,
 };
 
-pub(crate) const DASHBOARD_TITLE: &str = "Claude Code Usage Monitor";
+pub(crate) const DASHBOARD_TITLE: &str = "Chatter_Buzz";
 // Both eframe/OpenGL and our WARP host use winit's default native class.
 // The hidden monitor controller has the same title but a different class.
 const DASHBOARD_WINDOW_CLASS: &str = "Window Class";

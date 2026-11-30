@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  RELEASE_ASSET_NAME: claude-code-usage-monitor.exe
+  RELEASE_ASSET_NAME: Chatter_Buzz.exe
   WINGET_PACKAGE_ID: CodeZeno.ClaudeCodeUsageMonitor
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          files: target/release/claude-code-usage-monitor.exe
+          files: target/release/Chatter_Buzz.exe
           generate_release_notes: true
 
   winget:

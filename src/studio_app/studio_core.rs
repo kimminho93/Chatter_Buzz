@@ -981,7 +981,7 @@ impl StudioApp {
     }
 
     pub(super) fn shell(&mut self, ui: &mut egui::Ui) {
-        const GITHUB_URL: &str = "https://github.com/kimminho93/Claude-Code-Usage-Monitor";
+        const GITHUB_URL: &str = "https://github.com/kimminho93/Chatter_Buzz";
 
         let language = self.language();
         let full_height = ui.available_height();
@@ -1002,13 +1002,13 @@ impl StudioApp {
                         })
                         .show(ui, |ui| {
                             ui.set_width(DEFAULT_MENU_WIDTH - 16.0);
+                            nav(ui, &mut self.page, Page::Solo, language.text("Single AI"));
                             nav(
                                 ui,
                                 &mut self.page,
                                 Page::Collab,
                                 language.text("Collaboration"),
                             );
-                            nav(ui, &mut self.page, Page::Solo, language.text("Single AI"));
                             let settings_selected = matches!(
                                 self.page,
                                 Page::Settings

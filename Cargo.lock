@@ -242,7 +242,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "claude-code-usage-monitor"
+name = "chatter-buzz"
 version = "2.26.0"
 dependencies = [
  "eframe",

@@ -192,6 +192,10 @@ pub struct Agent {
     pub external: bool,
     pub today: Today,
     pub headroom: Option<f64>,
+    #[serde(rename = "canContinueSolo")]
+    pub can_continue_solo: bool,
+    #[serde(rename = "canContinueCollab")]
+    pub can_continue_collab: bool,
 }
 
 impl Default for Agent {
@@ -207,6 +211,8 @@ impl Default for Agent {
             external: false,
             today: Today::default(),
             headroom: None,
+            can_continue_solo: false,
+            can_continue_collab: false,
         }
     }
 }
@@ -242,6 +248,7 @@ pub struct Job {
     pub at: f64,
     pub prompt: String,
     pub target: String,
+    pub scope: String,
     pub worker: String,
     pub from: String,
     pub status: String,
@@ -585,6 +592,238 @@ pub fn launch_node_installer() -> Result<NodeInstallLaunch, String> {
     }
 
     Err("Unable to launch Node.js installation.".to_owned())
+}
+
+/// 협업·단일 사용에서 직접 실행할 수 있는 AI CLI 도구.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliTool {
+    Claude,
+    Codex,
+    Gemini,
+}
+
+impl CliTool {
+    pub fn from_agent_id(id: &str) -> Option<Self> {
+        match id {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "gemini" => Some(Self::Gemini),
+            _ => None,
+        }
+    }
+
+    pub fn from_provider(provider: crate::providers::ProviderId) -> Option<Self> {
+        match provider {
+            crate::providers::ProviderId::Claude => Some(Self::Claude),
+            crate::providers::ProviderId::Codex => Some(Self::Codex),
+            crate::providers::ProviderId::Antigravity => Some(Self::Gemini),
+            _ => None,
+        }
+    }
+}
+
+/// CLI 설치·로그인 실행 결과.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CliLaunchKind {
+    /// 이미 설치된 CLI의 로그인 콘솔 창을 열었음.
+    LoginConsole,
+    /// 미설치 CLI의 자동 설치 + 로그인 콘솔 창을 열었음.
+    InstallAndLoginConsole,
+    /// 공식 설치 안내 페이지를 브라우저로 열었음.
+    DownloadPage,
+}
+
+const ANTIGRAVITY_DOWNLOAD_URL: &str = "https://antigravity.google/";
+
+fn find_on_path(names: &[&str]) -> Option<PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn find_npm_executable() -> Option<PathBuf> {
+    if let Some(found) = find_on_path(&["npm.cmd", "npm.exe", "npm"]) {
+        return Some(found);
+    }
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(var) {
+            let candidate = PathBuf::from(root).join("nodejs").join("npm.cmd");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let candidate = PathBuf::from(local)
+            .join("Programs")
+            .join("nodejs")
+            .join("npm.cmd");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// 프로세스를 띄우지 않고 PATH와 표준 설치 경로만으로 AI CLI 실행 파일을 찾는다.
+pub fn find_cli_executable(tool: CliTool) -> Option<PathBuf> {
+    match tool {
+        CliTool::Claude => {
+            if let Some(env_bin) = std::env::var_os("CLAUDE_BIN") {
+                let path = PathBuf::from(env_bin);
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+            if let Some(found) = find_on_path(&["claude.exe", "claude.cmd", "claude"]) {
+                return Some(found);
+            }
+            if let Some(home) = std::env::var_os("USERPROFILE") {
+                let candidate = PathBuf::from(home)
+                    .join(".local")
+                    .join("bin")
+                    .join("claude.exe");
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+            None
+        }
+        CliTool::Codex => {
+            if let Some(env_bin) = std::env::var_os("CODEX_BIN") {
+                let path = PathBuf::from(env_bin);
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+            if let Some(found) = find_on_path(&["codex.cmd", "codex.exe", "codex"]) {
+                return Some(found);
+            }
+            if let Some(appdata) = std::env::var_os("APPDATA") {
+                for name in ["codex.cmd", "codex.exe"] {
+                    let candidate = PathBuf::from(&appdata).join("npm").join(name);
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+            if let Some(home) = std::env::var_os("USERPROFILE") {
+                let candidate = PathBuf::from(home)
+                    .join(".local")
+                    .join("bin")
+                    .join("codex.exe");
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+            None
+        }
+        CliTool::Gemini => {
+            if let Some(found) = find_on_path(&["agy.exe", "agy.cmd", "agy"]) {
+                return Some(found);
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                let candidate = PathBuf::from(local).join("agy").join("bin").join("agy.exe");
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+            if let Some(home) = std::env::var_os("USERPROFILE") {
+                let candidate = PathBuf::from(home)
+                    .join(".gemini")
+                    .join("bin")
+                    .join("agy.exe");
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+            None
+        }
+    }
+}
+
+fn ps_single_quoted(path: &std::path::Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "''"))
+}
+
+fn cli_login_script(tool: CliTool, exe: &std::path::Path) -> String {
+    let quoted = ps_single_quoted(exe);
+    match tool {
+        CliTool::Claude => {
+            format!("Write-Host 'Claude Code가 열리면 /login 을 입력해 로그인하세요.'; & {quoted}")
+        }
+        CliTool::Codex => {
+            format!("Write-Host '브라우저에서 OpenAI(ChatGPT) 계정으로 로그인하세요.'; & {quoted} login")
+        }
+        CliTool::Gemini => {
+            format!("Write-Host 'Antigravity(Gemini) 로그인을 진행합니다.'; & {quoted} auth login")
+        }
+    }
+}
+
+fn cli_install_script(tool: CliTool, npm: Option<&std::path::Path>) -> Option<String> {
+    match tool {
+        CliTool::Claude => Some(
+            "Write-Host 'Claude Code를 설치합니다...'; irm https://claude.ai/install.ps1 | iex; $env:PATH = \"$env:USERPROFILE\\.local\\bin;$env:PATH\"; Write-Host '설치가 끝나면 /login 을 입력해 로그인하세요.'; claude".to_owned(),
+        ),
+        CliTool::Codex => {
+            if let Some(npm_path) = npm {
+                let quoted = ps_single_quoted(npm_path);
+                Some(format!(
+                    "Write-Host 'OpenAI Codex CLI를 설치합니다...'; & {quoted} install -g @openai/codex; $env:PATH = \"$env:APPDATA\\npm;$env:PATH\"; Write-Host '설치가 완료되었습니다. 브라우저에서 로그인하세요.'; codex login"
+                ))
+            } else {
+                Some(format!(
+                    "Write-Host 'Node.js LTS와 OpenAI Codex CLI를 순서대로 설치합니다...'; {}; $env:PATH = \"$env:ProgramFiles\\nodejs;$env:APPDATA\\npm;$env:PATH\"; npm install -g @openai/codex; codex login",
+                    node_winget_install_command()
+                ))
+            }
+        }
+        CliTool::Gemini => None,
+    }
+}
+
+fn spawn_powershell_console(script: &str) -> Result<(), String> {
+    let mut command = std::process::Command::new("powershell.exe");
+    command
+        .arg("-NoLogo")
+        .arg("-NoExit")
+        .arg("-Command")
+        .arg(script);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        command.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Unable to open console: {error}"))
+}
+
+/// AI CLI가 설치되어 있으면 로그인 콘솔을, 미설치 상태면 자동 설치 + 로그인 콘솔(또는 다운로드 페이지)을 연다.
+pub fn launch_cli_setup_or_login(tool: CliTool) -> Result<CliLaunchKind, String> {
+    if let Some(exe) = find_cli_executable(tool) {
+        spawn_powershell_console(&cli_login_script(tool, &exe))?;
+        return Ok(CliLaunchKind::LoginConsole);
+    }
+    let npm = find_npm_executable();
+    if let Some(script) = cli_install_script(tool, npm.as_deref()) {
+        spawn_powershell_console(&script)?;
+        return Ok(CliLaunchKind::InstallAndLoginConsole);
+    }
+    if crate::native_interop::open_web_url(None, ANTIGRAVITY_DOWNLOAD_URL) {
+        return Ok(CliLaunchKind::DownloadPage);
+    }
+    Err("Unable to launch CLI installation.".to_owned())
 }
 
 fn engine_dir() -> PathBuf {
@@ -1269,5 +1508,28 @@ mod tests {
         assert!(candidates
             .iter()
             .any(|path| path.ends_with("nodejs\\node.exe")));
+    }
+
+    #[test]
+    fn cli_login_and_install_commands_are_well_formed() {
+        let codex_login =
+            cli_login_script(CliTool::Codex, std::path::Path::new(r"C:\a'b\codex.cmd"));
+        assert!(codex_login.contains("'C:\\a''b\\codex.cmd' login"));
+
+        let codex_install = cli_install_script(
+            CliTool::Codex,
+            Some(std::path::Path::new(r"C:\Program Files\nodejs\npm.cmd")),
+        )
+        .expect("codex install script");
+        assert!(codex_install.contains("install -g @openai/codex"));
+        assert!(codex_install.contains("codex login"));
+
+        let codex_install_no_npm = cli_install_script(CliTool::Codex, None).expect("winget script");
+        assert!(codex_install_no_npm.contains("OpenJS.NodeJS.LTS"));
+        assert!(codex_install_no_npm.contains("@openai/codex"));
+
+        let claude_install = cli_install_script(CliTool::Claude, None).expect("claude script");
+        assert!(claude_install.contains("claude.ai/install.ps1"));
+        assert!(cli_install_script(CliTool::Gemini, None).is_none());
     }
 }

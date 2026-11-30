@@ -777,11 +777,11 @@ fn diagnostics_page_has_logging_controls_and_menu_version() {
         collect_text(&shape.shape, &mut text);
     }
     output.textures_delta.clear();
-    // Menu is Collaboration · Single AI · Settings; Diagnostics is reached from Settings.
-    let collab = text.find("Collaboration").unwrap();
+    // Menu is Single AI · Collaboration · Settings; Diagnostics is reached from Settings.
     let solo = text.find("Single AI").unwrap();
+    let collab = text.find("Collaboration").unwrap();
     let settings = text.find("Settings").unwrap();
-    assert!(collab < solo && solo < settings);
+    assert!(solo < collab && collab < settings);
     assert!(text.contains("Back to settings"));
     assert!(!text.contains("Theme Studio"));
     assert!(!text.contains("Context Menus"));

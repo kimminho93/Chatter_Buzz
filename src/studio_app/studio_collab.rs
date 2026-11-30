@@ -40,7 +40,7 @@ const KNOWN_AGENTS: [&str; 7] = [
     "claude", "codex", "gemini", "opencode", "cursor", "grok", "copilot",
 ];
 /// Agents the engine can actually run when it does not say otherwise.
-const RUNNABLE_BY_DEFAULT: [&str; 2] = ["claude", "gemini"];
+const RUNNABLE_BY_DEFAULT: [&str; 3] = ["claude", "codex", "gemini"];
 
 fn agent_color(id: &str) -> egui::Color32 {
     match id {
@@ -138,10 +138,8 @@ fn runnable_agents(view: &CollabView, state: &EngineState) -> Vec<String> {
 fn sync_agent_picks(view: &mut CollabView, state: &EngineState) {
     let shown = shown_agents(view, state);
     let runnable = runnable_agents(view, state);
-    if !shown.contains(&view.solo_target) {
-        if let Some(first) = runnable.first().or_else(|| shown.first()) {
-            view.solo_target = first.clone();
-        }
+    if view.solo_target != "auto" && !shown.contains(&view.solo_target) {
+        view.solo_target = "auto".into();
     }
     if view.worker_pick != "auto" && !runnable.contains(&view.worker_pick) {
         view.worker_pick = "auto".into();
@@ -234,7 +232,7 @@ impl CollabView {
             composer_height: 116.0,
             ime_composing: false,
             solo: false,
-            solo_target: "claude".into(),
+            solo_target: "auto".into(),
             worker_pick: "auto".into(),
             agents: Vec::new(),
         }
@@ -537,12 +535,12 @@ fn agent_remaining_percent(state: &EngineState, id: &str) -> Option<u32> {
 fn ask_body(view: &CollabView, prompt: String) -> serde_json::Value {
     if view.solo {
         // The engine checks the target and explains when it cannot run it.
-        let target = if view.solo_target.is_empty() {
-            "claude"
+        let target = if view.solo_target.is_empty() || view.solo_target == "auto" {
+            "solo-auto"
         } else {
             view.solo_target.as_str()
         };
-        serde_json::json!({ "prompt": prompt, "target": target })
+        serde_json::json!({ "prompt": prompt, "target": target, "cont": true })
     } else if view.worker_pick == "auto" {
         serde_json::json!({ "prompt": prompt, "target": "auto" })
     } else {
@@ -1365,9 +1363,9 @@ fn filter_state_for_tab(state: &EngineState, solo: bool) -> EngineState {
         .filter_map(|(thread_id, jobs)| {
             let first = jobs.first()?;
             let matches = if solo {
-                !first.target.is_empty() && first.target != "auto"
+                first.scope == "solo" || (!first.target.is_empty() && first.target != "auto")
             } else {
-                first.target == "auto"
+                first.target == "auto" && first.scope != "solo"
             };
             matches.then_some(thread_id)
         })
@@ -1848,8 +1846,7 @@ fn collab_popover(
                                                 };
                                                 chip(ui, note, muted());
                                             } else if !agent.problem.is_empty() {
-                                                if agent.bin
-                                                    && text_button(ui, language.text("Check again"))
+                                                if text_button(ui, language.text("Check again"))
                                                     && !view.is_acting()
                                                 {
                                                     view.act(ui.ctx(), move || {
@@ -1863,6 +1860,28 @@ fn collab_popover(
                                                             control_error(language, error)
                                                         })
                                                     });
+                                                }
+                                                if let Some(tool) =
+                                                    crate::collab::CliTool::from_agent_id(id)
+                                                {
+                                                    let action_label = if !agent.bin {
+                                                        language.text("Install & Sign in")
+                                                    } else {
+                                                        language.text("Sign in")
+                                                    };
+                                                    if text_button(ui, action_label)
+                                                        && !view.is_acting()
+                                                    {
+                                                        let done_msg = language
+                                                            .text("Opened CLI setup/login. Click 'Check again' in the top-right status menu once finished.")
+                                                            .to_owned();
+                                                        view.act(ui.ctx(), move || {
+                                                            crate::collab::launch_cli_setup_or_login(
+                                                                tool,
+                                                            )
+                                                            .map(|_| Some(done_msg))
+                                                        });
+                                                    }
                                                 }
                                                 chip(ui, &agent.problem, danger());
                                             } else if agent.busy {
@@ -2176,13 +2195,20 @@ fn collab_conversation(
 
     let (sections, has_past_threads) = plan_conversation(state, view.past_open);
     if sections.is_empty() {
+        let empty_desc = if view.solo {
+            language.text(
+                "No collaboration history in this folder yet. Type a request below to get started.",
+            )
+        } else {
+            language.text(
+                "Collaboration splits planning, work and review between two AIs. Single AI is faster and cheaper for quick questions.",
+            )
+        };
         centered_state(
             ui,
             None,
             language.text("What should we start with?"),
-            language.text(
-                "No collaboration history in this folder yet. Type a request below to get started.",
-            ),
+            empty_desc,
             None,
         );
         return;
@@ -2846,16 +2872,37 @@ fn collab_composer(
                         let mut blocked = false;
                         if view.solo {
                             let shown = shown_agents(view, state);
-                            let options: Vec<(&str, &str)> = shown
-                                .iter()
-                                .map(|id| (id.as_str(), agent_name(id)))
-                                .collect();
+                            let runnable = runnable_agents(view, state);
+                            let mut options: Vec<(&str, &str)> =
+                                Vec::with_capacity(shown.len() + 1);
+                            options.push(("auto", language.text("Auto")));
+                            for id in &shown {
+                                options.push((id.as_str(), agent_name(id)));
+                            }
                             if let Some(target) =
                                 segmented(ui, &options, &view.solo_target, !view.is_acting())
                             {
                                 view.solo_target = target.to_owned();
                             }
-                            if !agent_runnable(state, &view.solo_target) {
+                            if view.solo_target == "auto" {
+                                if runnable.is_empty() {
+                                    blocked = true;
+                                    ui.label(
+                                        egui::RichText::new(
+                                            language.text("No AI that can run collaboration is on"),
+                                        )
+                                        .size(11.5)
+                                        .color(muted()),
+                                    );
+                                } else if let Some(next_agent) =
+                                    Some(state.next.agent.as_str()).filter(|id| !id.is_empty())
+                                {
+                                    let hint = language
+                                        .text("{agent} answers")
+                                        .replace("{agent}", agent_name(next_agent));
+                                    ui.label(egui::RichText::new(hint).size(11.5).color(muted()));
+                                }
+                            } else if !agent_runnable(state, &view.solo_target) {
                                 blocked = true;
                                 let reason = state
                                     .agent(&view.solo_target)
@@ -2863,6 +2910,30 @@ fn collab_composer(
                                     .filter(|problem| !problem.is_empty())
                                     .unwrap_or("—");
                                 ui.label(egui::RichText::new(reason).size(11.5).color(muted()));
+                            } else if let Some(problem) = state
+                                .agent(&view.solo_target)
+                                .map(|agent| agent.problem.as_str())
+                                .filter(|problem| !problem.is_empty())
+                            {
+                                ui.label(egui::RichText::new(problem).size(11.5).color(danger()));
+                                if let Some(tool) =
+                                    crate::collab::CliTool::from_agent_id(&view.solo_target)
+                                {
+                                    let btn_label = if problem.contains("실행 파일") {
+                                        language.text("Install & Sign in")
+                                    } else {
+                                        language.text("Sign in")
+                                    };
+                                    if ghost_button(ui, btn_label, !view.is_acting()) {
+                                        let done_msg = language
+                                            .text("Opened CLI setup/login. Click 'Check again' in the top-right status menu once finished.")
+                                            .to_owned();
+                                        view.act(ui.ctx(), move || {
+                                            crate::collab::launch_cli_setup_or_login(tool)
+                                                .map(|_| Some(done_msg))
+                                        });
+                                    }
+                                }
                             }
                         } else {
                             let runnable = runnable_agents(view, state);
@@ -2922,6 +2993,45 @@ fn collab_composer(
                                         .map(|_| None)
                                         .map_err(|error| control_error(language, error))
                                 });
+                            }
+                            if view.solo {
+                                let is_auto = view.solo_target == "auto";
+                                let has_session = if is_auto {
+                                    state.agents.iter().any(|agent| agent.can_continue_solo)
+                                } else {
+                                    state
+                                        .agent(&view.solo_target)
+                                        .is_some_and(|agent| agent.can_continue_solo)
+                                };
+                                if has_session
+                                    && button(
+                                        ui,
+                                        language.text("New chat"),
+                                        false,
+                                        !view.is_acting(),
+                                    )
+                                {
+                                    let agent_param = if is_auto {
+                                        "all"
+                                    } else {
+                                        view.solo_target.as_str()
+                                    };
+                                    let body = serde_json::json!({
+                                        "scope": "solo",
+                                        "agent": agent_param,
+                                    });
+                                    let ok_text =
+                                        language.text("Started a new conversation").to_owned();
+                                    view.act(ui.ctx(), move || {
+                                        crate::collab::post(
+                                            "/api/new-session",
+                                            &body,
+                                            CONTROL_TIMEOUT,
+                                        )
+                                        .map(|_| Some(ok_text))
+                                        .map_err(|error| control_error(language, error))
+                                    });
+                                }
                             }
                         });
                     });
@@ -3102,12 +3212,14 @@ mod tests {
         let mut view = CollabView::new();
         let body = ask_body(&view, "hi".into());
         assert_eq!(body["target"], "auto");
+        assert!(body.get("cont").is_none());
         assert!(body.get("worker").is_none());
 
         view.worker_pick = "gemini".into();
         let body = ask_body(&view, "hi".into());
         assert_eq!(body["target"], "auto");
         assert_eq!(body["worker"], "gemini");
+        assert!(body.get("cont").is_none());
         let pair = vec!["claude".to_owned(), "gemini".to_owned()];
         assert_eq!(
             worker_pick_hint(LanguageId::English, "gemini", &pair).as_deref(),
@@ -3123,9 +3235,15 @@ mod tests {
         assert_eq!(worker_pick_hint(LanguageId::English, "codex", &pair), None);
 
         view.solo = true;
+        let body = ask_body(&view, "hi".into());
+        assert_eq!(body["target"], "solo-auto");
+        assert_eq!(body["cont"], true);
+        assert!(body.get("worker").is_none());
+
         view.solo_target = "gemini".into();
         let body = ask_body(&view, "hi".into());
         assert_eq!(body["target"], "gemini");
+        assert_eq!(body["cont"], true);
         assert!(body.get("worker").is_none());
 
         // A third AI switched on in Settings is sent as is; the engine decides.
@@ -3171,7 +3289,7 @@ mod tests {
         };
         assert!(agent_runnable(&state, "claude"));
         assert!(!agent_runnable(&state, "codex"));
-        // Not reported by the engine: only Claude and Gemini are assumed runnable.
+        // Not reported by the engine: Claude, Codex and Gemini are assumed runnable.
         assert!(agent_runnable(&state, "gemini"));
         assert!(!agent_runnable(&state, "cursor"));
 
@@ -3179,11 +3297,11 @@ mod tests {
         view.agents = vec!["codex".into(), "claude".into()];
         assert_eq!(runnable_agents(&view, &state), ["claude"]);
 
-        // A pick that is no longer on the list falls back to something usable.
+        // A pick that is no longer on the list falls back to Auto.
         view.solo_target = "gemini".into();
         view.worker_pick = "gemini".into();
         sync_agent_picks(&mut view, &state);
-        assert_eq!(view.solo_target, "claude");
+        assert_eq!(view.solo_target, "auto");
         assert_eq!(view.worker_pick, "auto");
         // An unsupported AI stays selectable on the solo tab (its status is shown).
         view.solo_target = "codex".into();
@@ -3195,7 +3313,7 @@ mod tests {
         assert_eq!(shown_agents(&view, &state), ["claude", "codex"]);
         assert_eq!(
             shown_agents(&view, &EngineState::default()),
-            ["claude", "gemini"]
+            ["claude", "codex", "gemini"]
         );
         assert_eq!(target_label(LanguageId::English, "codex"), "Codex only");
         assert_eq!(target_label(LanguageId::English, "claude"), "Claude only");

@@ -33,7 +33,8 @@ var PORT = +(process.env.COLLAB_PORT || 8787);
 var TOKEN = crypto.randomBytes(16).toString('hex');
 var MAX_HANDOFF = 2;
 var MAX_REVIEW_ROUNDS = 1;
-var MIN_HEADROOM = 5;
+var MIN_HEADROOM = 15;
+var SESSION_TOKEN_LIMIT = 150000;
 var JOB_TIMEOUT_MS = 30 * 60 * 1000;
 var USAGE_FRESH_MS = 3 * 60 * 1000;     // 위젯은 1분마다 갱신한다. 3분 넘게 멈췄으면 믿지 않는다
 var SWITCH_MARGIN = 10;                 // 자동 배정: 여유 차이가 10%p 미만이면 지난번 쪽을 그대로 쓴다
@@ -95,13 +96,14 @@ var ENGINE_BUILD = fnv1a(fs.readFileSync(__filename));
 /* 순서는 위젯의 ProviderId::ALL과 같다(Claude, Codex, Antigravity, …) */
 var AGENT_DEFS = [
   { id: 'claude', name: 'Claude', settingKey: 'show_claude_code', usageKey: 'claude_code', canRun: true },
-  { id: 'codex', name: 'Codex', settingKey: 'show_codex', usageKey: 'codex', canRun: false },
+  { id: 'codex', name: 'Codex', settingKey: 'show_codex', usageKey: 'codex', canRun: true },
   { id: 'gemini', name: 'Gemini', settingKey: 'show_antigravity_gemini', fallbackKey: 'show_antigravity', usageKey: 'antigravity_gemini', canRun: true },
   { id: 'opencode', name: 'OpenCode', settingKey: 'show_opencode', usageKey: 'opencode', canRun: false },
   { id: 'cursor', name: 'Cursor', settingKey: 'show_cursor', usageKey: 'cursor', canRun: false },
   { id: 'grok', name: 'Grok', settingKey: 'show_grok', usageKey: 'grok', canRun: false },
   { id: 'copilot', name: 'Copilot', settingKey: 'show_copilot', usageKey: 'copilot', canRun: false }
 ];
+var RUNNABLE_IDS = AGENT_DEFS.filter(function (d) { return d.canRun; }).map(function (d) { return d.id; });
 var DEF = {};
 AGENT_DEFS.forEach(function (d) { DEF[d.id] = d; });
 var UNSUPPORTED = '협업 CLI 미지원';
@@ -135,10 +137,14 @@ function agentRequestError(a, field) {
 }
 
 /* ---------------- 설정 ---------------- */
-var MODES = ['auto', 'claude', 'gemini'];
+var MODES = ['auto', 'claude', 'codex', 'gemini'];
 var DEFAULTS = {
   mode: 'auto',
-  models: { claude: process.env.CLAUDE_MODEL || '', gemini: process.env.GEMINI_MODEL || 'gemini-4-neon-high' },
+  models: {
+    claude: process.env.CLAUDE_MODEL || '',
+    codex: process.env.CODEX_MODEL || '',
+    gemini: process.env.GEMINI_MODEL || 'gemini-4-neon-high'
+  },
   workspace: process.env.COLLAB_WORKSPACE || ''
 };
 function normalizeSettings(s) {
@@ -148,6 +154,7 @@ function normalizeSettings(s) {
     mode: MODES.indexOf(s.mode) >= 0 ? s.mode : DEFAULTS.mode,
     models: {
       claude: typeof m.claude === 'string' ? m.claude.trim() : DEFAULTS.models.claude,
+      codex: typeof m.codex === 'string' ? m.codex.trim() : DEFAULTS.models.codex,
       gemini: typeof m.gemini === 'string' && m.gemini.trim() ? m.gemini.trim() : DEFAULTS.models.gemini
     },
     workspace: typeof s.workspace === 'string' ? s.workspace.trim() : DEFAULTS.workspace
@@ -164,13 +171,13 @@ function validateSettings(b) {
   var next = JSON.parse(JSON.stringify(cur));
   if (b.mode !== undefined) {
     if (DEF[b.mode] && !canRun(b.mode)) return { error: unsupportedMessage(b.mode) };
-    if (MODES.indexOf(b.mode) < 0) return { error: 'mode는 auto, claude, gemini 중 하나여야 해요' };
+    if (MODES.indexOf(b.mode) < 0) return { error: 'mode는 auto, claude, codex, gemini 중 하나여야 해요' };
     next.mode = b.mode;
   }
   if (b.models !== undefined) {
     if (typeof b.models !== 'object' || !b.models) return { error: 'models 형식이 잘못됐어요' };
-    ['claude', 'gemini'].forEach(function (a) { if (typeof b.models[a] === 'string') next.models[a] = b.models[a].trim(); });
-    if (!validModel(next.models.claude) || !validModel(next.models.gemini) || !next.models.gemini) return { error: '모델 이름이 잘못됐어요' };
+    RUNNABLE_IDS.forEach(function (a) { if (typeof b.models[a] === 'string') next.models[a] = b.models[a].trim(); });
+    if (!validModel(next.models.claude) || !validModel(next.models.codex) || !validModel(next.models.gemini) || !next.models.gemini) return { error: '모델 이름이 잘못됐어요' };
   }
   if (b.workspace !== undefined) {
     if (typeof b.workspace !== 'string') return { error: 'workspace 형식이 잘못됐어요' };
@@ -210,19 +217,107 @@ function findClaude() {
   found.sort(function (a, b) { return b.t - a.t; });
   return found.length ? found[0].p : '';
 }
+function findCodex() {
+  if (process.env.CODEX_BIN && fs.existsSync(process.env.CODEX_BIN)) return process.env.CODEX_BIN;
+  var p = onPath('codex'); if (p) return p;
+  var candidates = [];
+  if (process.env.APPDATA) {
+    candidates.push(path.join(process.env.APPDATA, 'npm', 'codex.cmd'));
+    candidates.push(path.join(process.env.APPDATA, 'npm', 'codex.exe'));
+  }
+  candidates.push(path.join(os.homedir(), '.local', 'bin', process.platform === 'win32' ? 'codex.exe' : 'codex'));
+  for (var i = 0; i < candidates.length; i++) {
+    if (fs.existsSync(candidates[i])) return candidates[i];
+  }
+  return '';
+}
 function findAgy() {
   var p = onPath('agy'); if (p) return p;
-  var c = path.join(os.homedir(), '.gemini', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy');
-  return fs.existsSync(c) ? c : '';
+  var candidates = [
+    path.join(os.homedir(), '.gemini', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy')
+  ];
+  if (process.env.LOCALAPPDATA) {
+    candidates.push(path.join(process.env.LOCALAPPDATA, 'agy', 'bin', 'agy.exe'));
+  }
+  for (var i = 0; i < candidates.length; i++) {
+    if (fs.existsSync(candidates[i])) return candidates[i];
+  }
+  return '';
 }
 /* 실행기가 있는 에이전트만 실행 파일을 찾는다. 나머지는 '' (상태·사용량만 보여 준다) */
-var FINDERS = { claude: findClaude, gemini: findAgy };
+var FINDERS = { claude: findClaude, codex: findCodex, gemini: findAgy };
 var BIN = {}, NAME = {}, agentState = {};
 AGENT_DEFS.forEach(function (d) {
   BIN[d.id] = d.canRun && FINDERS[d.id] ? FINDERS[d.id]() : '';
   NAME[d.id] = d.name;
-  agentState[d.id] = { problem: !d.canRun ? UNSUPPORTED : BIN[d.id] ? '' : '실행 파일 없음', problemAt: 0, lastSession: '' };
+  agentState[d.id] = {
+    problem: !d.canRun ? UNSUPPORTED : BIN[d.id] ? '' : '실행 파일 없음',
+    problemAt: 0,
+    lastSession: '',
+    soloSession: '',
+    collabSession: '',
+    soloClearedAt: 0,
+    collabClearedAt: 0,
+    soloTokens: 0
+  };
 });
+function refreshBins() {
+  AGENT_DEFS.forEach(function (d) {
+    if (d.canRun && FINDERS[d.id]) BIN[d.id] = FINDERS[d.id]();
+  });
+}
+
+function sessionScopeOf(job) {
+  if (job && (job.scope === 'solo' || job.scope === 'collab')) return job.scope;
+  return job && job.target === 'auto' ? 'collab' : 'solo';
+}
+function sessionIdForJob(agent, job) {
+  if (job && job.sessionId) return job.sessionId;
+  if (!job || !job.cont) return '';
+  var st = agentState[agent];
+  if (!st) return '';
+  var scope = sessionScopeOf(job);
+  return scope === 'collab' ? (st.collabSession || '') : (st.soloSession || '');
+}
+function saveAgentSession(agent, job, sessionId, usage) {
+  if (!sessionId || !agentState[agent]) return;
+  var st = agentState[agent];
+  var scope = sessionScopeOf(job);
+  var clearedAt = scope === 'collab' ? (st.collabClearedAt || 0) : (st.soloClearedAt || 0);
+  if (job && job.started && job.started < clearedAt) return;
+  if (scope === 'collab') {
+    st.collabSession = sessionId;
+  } else {
+    st.soloSession = sessionId;
+    var u = usage || (job && job.usage) || null;
+    st.soloTokens = u ? ((u.input || 0) + (u.cacheRead || 0)) : 0;
+  }
+  st.lastSession = sessionId;
+}
+/* opts.internal: 세션 폴백·긴 대화 리셋처럼 실행 중인 작업이 스스로 비울 때. 이때는 「새 대화」 경합 방지
+   시각(…ClearedAt)을 건드리지 않아야 그 작업이 새로 받은 세션이 저장된다. */
+function clearSessions(scope, agent, opts) {
+  var now = Date.now();
+  var mark = !(opts && opts.internal);
+  var targets = agent && agent !== 'all' ? [agent] : Object.keys(agentState);
+  targets.forEach(function (id) {
+    var st = agentState[id];
+    if (!st) return;
+    if (!scope || scope === 'all' || scope === 'solo') {
+      st.soloSession = '';
+      if (mark) st.soloClearedAt = now;
+      st.soloTokens = 0;
+    }
+    if (!scope || scope === 'all' || scope === 'collab') {
+      st.collabSession = '';
+      if (mark) st.collabClearedAt = now;
+    }
+    st.lastSession = st.soloSession || st.collabSession || '';
+  });
+  if ((!scope || scope === 'all' || scope === 'solo') && (!agent || agent === 'all')) {
+    lastSoloAutoAgent = '';
+  }
+}
 var OTHER = { claude: 'gemini', gemini: 'claude' };   // 협업(지시자·작업자) 짝은 실행 가능한 둘끼리만 만든다
 function baseProblem(a) { return !canRun(a) ? UNSUPPORTED : BIN[a] ? '' : '실행 파일 없음'; }
 var PROBLEM_TTL = 10 * 60 * 1000;   // 로그인·한도 문제는 10분 뒤 다시 시도해 본다(그사이 로그인했을 수 있으므로)
@@ -240,6 +335,13 @@ var CLAUDE_MODELS = [
   { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }
+];
+var CODEX_MODELS = [
+  { id: '', name: '기본값 (Codex CLI 설정)' },
+  { id: 'gpt-5.4', name: 'GPT-5.4' },
+  { id: 'gpt-5.3-codex', name: 'GPT-5.3 Codex' },
+  { id: 'gpt-5.2-codex', name: 'GPT-5.2 Codex' },
+  { id: 'o3', name: 'o3' }
 ];
 var modelCache = { at: 0, gemini: null, error: '' };
 function geminiModels(cb) {
@@ -305,7 +407,8 @@ var running = null;
 var seq = Date.now();
 var sessionStartedAt = Date.now();                     // 엔진 시작 또는 마지막으로 작업 폴더를 바꾼 시각
 var lastAuto = '';                                     // 자동 배정이 지난번에 고른 쪽(흔들림 방지)
-var threadRoles = {};                                  // thread id -> { director, worker, rootPrompt, planReply, files }
+var lastSoloAutoAgent = '';                            // 단일 사용 '자동' 대화 고정(sticky)
+var threadRoles = {};                                  // thread id -> { director, worker, rootPrompt, planReply, files, sessions }
 
 function sameWorkspace(a, b) {
   if (!a && !b) return true;
@@ -319,109 +422,181 @@ function available(agent) { return canRun(agent) && isEnabled(agent) && !!BIN[ag
 function usageInput(w, u) {
   w = w || widgetUsage();
   u = u || todayUsage();
-  return { fresh: w.fresh, claude: w.claude, gemini: w.gemini, today: u };
+  return { fresh: w.fresh, claude: w.claude, codex: w.codex, gemini: w.gemini, today: u };
+}
+function availabilityMap() {
+  var m = {};
+  RUNNABLE_IDS.forEach(function (id) { m[id] = available(id); });
+  return m;
+}
+function nextAvailableOther(agent, tries) {
+  for (var i = 0; i < RUNNABLE_IDS.length; i++) {
+    var id = RUNNABLE_IDS[i];
+    if (id !== agent && available(id) && (!tries || tries.indexOf(id) < 0)) return id;
+  }
+  return '';
 }
 
 function pickRoles(usage, lastWorker, availability, pinned) {
   usage = usage || {};
   var avail = availability || { claude: true, gemini: true };
+  var pool = RUNNABLE_IDS.filter(function (id) { return Object.prototype.hasOwnProperty.call(avail, id); });
+  if (!pool.length) pool = ['claude', 'gemini'];
+
+  function hrOf(id) {
+    return usage[id] && typeof usage[id].headroom === 'number' ? usage[id].headroom : null;
+  }
+  function tokOf(id) {
+    var today = usage.today || {};
+    if (today[id] && typeof today[id].tokens === 'number') return today[id].tokens;
+    if (usage[id] && typeof usage[id].tokens === 'number') return usage[id].tokens;
+    return 0;
+  }
+  function tieRank(id, prev) {
+    if (id === prev) return 0;
+    if (id === 'gemini') return 1;
+    if (id === 'codex') return 2;
+    return 3;
+  }
+
+  var fresh = !!usage.fresh;
+  var prev = pool.indexOf(lastWorker) >= 0 ? lastWorker : '';
+
+  function sortCandidates(list) {
+    var allHr = fresh && list.every(function (id) { return hrOf(id) !== null; });
+    var sorted = list.slice().sort(function (a, b) {
+      if (allHr) {
+        var diff = hrOf(b) - hrOf(a);
+        if (diff !== 0) return diff;
+      } else {
+        var td = tokOf(a) - tokOf(b);
+        if (td !== 0) return td;
+      }
+      return tieRank(a, prev) - tieRank(b, prev);
+    });
+    return { sorted: sorted, byUsage: allHr };
+  }
 
   // 사용자가 작업자를 지정했으면 사용량 비교보다 우선한다(쓸 수 있을 때만).
-  if (pinned === 'claude' || pinned === 'gemini') {
-    var mate = OTHER[pinned];
-    if (avail[pinned] && avail[mate]) {
-      return { director: mate, worker: pinned, solo: false, pinned: true, reason: '사용자 지정 → ' + NAME[pinned] + '가 작업, ' + NAME[mate] + '가 지시' };
-    }
+  if (pinned && pool.indexOf(pinned) >= 0) {
     if (avail[pinned]) {
-      return { director: null, worker: pinned, solo: true, pinned: true, reason: NAME[mate] + ' 사용 불가 → 지정한 ' + NAME[pinned] + ' 단독' };
+      var mates = pool.filter(function (id) {
+        if (id === pinned || !avail[id]) return false;
+        var h = hrOf(id);
+        return !(fresh && h !== null && h < MIN_HEADROOM);
+      });
+      if (!mates.length) {
+        mates = pool.filter(function (id) { return id !== pinned && avail[id]; });
+      }
+      if (mates.length) {
+        var mate = sortCandidates(mates).sorted[0];
+        return { director: mate, worker: pinned, solo: false, pinned: true, reason: '사용자 지정 → ' + NAME[pinned] + '가 작업, ' + NAME[mate] + '가 지시' };
+      }
+      return { director: null, worker: pinned, solo: true, pinned: true, reason: '다른 AI 사용 불가 → 지정한 ' + NAME[pinned] + ' 단독' };
     }
     var fb = pickRoles(usage, lastWorker, availability);
     fb.reason = '지정한 ' + NAME[pinned] + ' 사용 불가 → ' + fb.reason;
     return fb;
   }
 
-  var fresh = !!usage.fresh;
-  var hc = usage.claude && typeof usage.claude.headroom === 'number' ? usage.claude.headroom : null;
-  var hg = usage.gemini && typeof usage.gemini.headroom === 'number' ? usage.gemini.headroom : null;
+  var okList = pool.filter(function (id) {
+    if (!avail[id]) return false;
+    var h = hrOf(id);
+    return !(fresh && h !== null && h < MIN_HEADROOM);
+  });
 
-  var lowC = fresh && hc !== null && hc < MIN_HEADROOM;
-  var lowG = fresh && hg !== null && hg < MIN_HEADROOM;
-  var okC = !!avail.claude && !lowC;
-  var okG = !!avail.gemini && !lowG;
-
-  if (!okC && !okG) {
-    return { director: null, worker: 'gemini', solo: true, reason: 'Claude·Gemini 모두 사용 불가 → Gemini 단독 시도' };
+  if (okList.length === 0) {
+    var fallback = pool.indexOf('gemini') >= 0 ? 'gemini' : pool[0];
+    return { director: null, worker: fallback, solo: true, reason: pool.map(function (id) { return NAME[id]; }).join('·') + ' 모두 사용 불가 → ' + NAME[fallback] + ' 단독 시도' };
   }
-  if (!okC) {
-    var whyC = !avail.claude ? 'Claude 사용 불가' : 'Claude 여유 부족(' + hc + '%)';
-    return { director: null, worker: 'gemini', solo: true, reason: whyC + ' → Gemini 단독' };
-  }
-  if (!okG) {
-    var whyG = !avail.gemini ? 'Gemini 사용 불가' : 'Gemini 여유 부족(' + hg + '%)';
-    return { director: null, worker: 'claude', solo: true, reason: whyG + ' → Claude 단독' };
+  if (okList.length === 1) {
+    var only = okList[0];
+    var whyList = pool.filter(function (id) { return id !== only; }).map(function (id) {
+      if (!avail[id]) return NAME[id] + ' 사용 불가';
+      return NAME[id] + ' 여유 부족(' + hrOf(id) + '%)';
+    });
+    return { director: null, worker: only, solo: true, reason: whyList.join(' · ') + ' → ' + NAME[only] + ' 단독' };
   }
 
-  var prev = (lastWorker === 'claude' || lastWorker === 'gemini') ? lastWorker : '';
-
-  if (fresh && hc !== null && hg !== null) {
-    var better = hc > hg ? 'claude' : hg > hc ? 'gemini' : (prev || 'gemini');
-    var worker = better;
-    var kept = false;
-    if (prev && prev !== better && Math.abs(hc - hg) < SWITCH_MARGIN) {
-      worker = prev;
-      kept = true;
-    }
-    var director = OTHER[worker];
-    var txt = 'Claude ' + hc + '% · Gemini ' + hg + '% 남음';
+  var ranked = sortCandidates(okList);
+  var better = ranked.sorted[0];
+  var worker = better;
+  var kept = false;
+  if (ranked.byUsage && prev && prev !== better && okList.indexOf(prev) >= 0 && Math.abs(hrOf(better) - hrOf(prev)) < SWITCH_MARGIN) {
+    worker = prev;
+    kept = true;
+  }
+  var director = ranked.sorted.filter(function (id) { return id !== worker; })[0];
+  if (ranked.byUsage) {
+    var txt = okList.map(function (id) { return NAME[id] + ' ' + hrOf(id) + '%'; }).join(' · ') + ' 남음';
     var reason = kept
       ? txt + ' (차이 ' + SWITCH_MARGIN + '%p 미만 유지) → ' + NAME[worker] + '가 작업, ' + NAME[director] + '가 지시'
       : txt + ' → ' + NAME[worker] + '가 작업, ' + NAME[director] + '가 지시';
     return { director: director, worker: worker, solo: false, reason: reason };
   }
-
-  var today = usage.today || {};
-  var tc = (today.claude && typeof today.claude.tokens === 'number') ? today.claude.tokens
-    : (usage.claude && typeof usage.claude.tokens === 'number' ? usage.claude.tokens : 0);
-  var tg = (today.gemini && typeof today.gemini.tokens === 'number') ? today.gemini.tokens
-    : (usage.gemini && typeof usage.gemini.tokens === 'number' ? usage.gemini.tokens : 0);
-  var w2 = tc < tg ? 'claude' : tg < tc ? 'gemini' : (prev || 'gemini');
-  var d2 = OTHER[w2];
-  var t = 'Claude ' + tc.toLocaleString() + ' / Gemini ' + tg.toLocaleString();
+  var t = okList.map(function (id) { return NAME[id] + ' ' + tokOf(id).toLocaleString(); }).join(' / ');
   return {
-    director: d2,
-    worker: w2,
+    director: director,
+    worker: worker,
     solo: false,
-    reason: '위젯 사용량 없음 · 오늘 토큰 ' + t + ' → ' + NAME[w2] + '가 작업, ' + NAME[d2] + '가 지시'
+    reason: '위젯 사용량 없음 · 오늘 토큰 ' + t + ' → ' + NAME[worker] + '가 작업, ' + NAME[director] + '가 지시'
   };
 }
 
 function pickAgent(target, prefer) {
-  if (target === 'claude' || target === 'gemini') return { agent: target, reason: NAME[target] + '에게 직접 지정' };
-  if (prefer) {   // 상대가 넘긴 일: 받을 쪽이 못 하면 넘긴 쪽이 이어서 한다
-    if (available(prefer)) return { agent: prefer, reason: NAME[OTHER[prefer]] + '가 넘긴 일 → ' + NAME[prefer] };
-    return { agent: OTHER[prefer], reason: NAME[prefer] + ' 사용 불가(' + (problemOf(prefer) || '?') + ') → 넘긴 ' + NAME[OTHER[prefer]] + '가 직접' };
+  if (RUNNABLE_IDS.indexOf(target) >= 0) return { agent: target, reason: NAME[target] + '에게 직접 지정' };
+  if (prefer && RUNNABLE_IDS.indexOf(prefer) >= 0) {
+    if (available(prefer)) return { agent: prefer, reason: '상대가 넘긴 일 → ' + NAME[prefer] };
+    var alt = nextAvailableOther(prefer, null) || OTHER[prefer] || 'gemini';
+    return { agent: alt, reason: NAME[prefer] + ' 사용 불가(' + (problemOf(prefer) || '?') + ') → ' + NAME[alt] };
   }
-  if (!available('claude') && available('gemini')) return { agent: 'gemini', reason: 'Claude 사용 불가(' + (agentState.claude.problem || '?') + ') → Gemini' };
-  if (!available('gemini') && available('claude')) return { agent: 'claude', reason: 'Gemini 사용 불가(' + (agentState.gemini.problem || '?') + ') → Claude' };
+  var availList = RUNNABLE_IDS.filter(available);
+  if (!availList.length) {
+    var def = enabledAgents().filter(canRun)[0] || 'gemini';
+    return { agent: def, reason: '사용 가능한 AI 없음 → ' + NAME[def] + ' 시도' };
+  }
+  if (availList.length === 1) {
+    return { agent: availList[0], reason: NAME[availList[0]] + '만 사용 가능 → ' + NAME[availList[0]] };
+  }
 
   var w = widgetUsage();
-  var hc = w.claude.headroom, hg = w.gemini.headroom;
-  if (w.fresh && hc !== null && hg !== null) {
-    var better = hc > hg ? 'claude' : hg > hc ? 'gemini' : (lastAuto || 'gemini');
-    var a = better;
-    if (lastAuto && lastAuto !== better && Math.abs(hc - hg) < SWITCH_MARGIN) a = lastAuto;
-    var txt = 'Claude ' + hc + '% · Gemini ' + hg + '% 남음';
-    return { agent: a, reason: a === better ? txt + ' → 여유가 많은 ' + NAME[a] : txt + ' → 차이가 ' + SWITCH_MARGIN + '%p 미만이라 ' + NAME[a] + ' 유지', basis: 'usage' };
+  var allHr = w.fresh && availList.every(function (id) { return w[id] && typeof w[id].headroom === 'number'; });
+  if (allHr) {
+    var sorted = availList.slice().sort(function (a, b) {
+      var d = w[b].headroom - w[a].headroom;
+      if (d !== 0) return d;
+      if (a === lastAuto) return -1;
+      if (b === lastAuto) return 1;
+      return a === 'gemini' ? -1 : b === 'gemini' ? 1 : 0;
+    });
+    var better = sorted[0];
+    var chosen = better;
+    if (lastAuto && lastAuto !== better && availList.indexOf(lastAuto) >= 0 && Math.abs(w[better].headroom - w[lastAuto].headroom) < SWITCH_MARGIN) {
+      chosen = lastAuto;
+    }
+    var txt = availList.map(function (id) { return NAME[id] + ' ' + w[id].headroom + '%'; }).join(' · ') + ' 남음';
+    return {
+      agent: chosen,
+      reason: chosen === better ? txt + ' → 여유가 많은 ' + NAME[chosen] : txt + ' → 차이가 ' + SWITCH_MARGIN + '%p 미만이라 ' + NAME[chosen] + ' 유지',
+      basis: 'usage'
+    };
   }
   var u = todayUsage();
-  var t = 'Claude ' + u.claude.tokens.toLocaleString() + ' / Gemini ' + u.gemini.tokens.toLocaleString();
-  var b = u.claude.tokens < u.gemini.tokens ? 'claude' : 'gemini';     // 같으면 Gemini(더 저렴)
+  var sortedTok = availList.slice().sort(function (a, b) {
+    var d = (u[a] ? u[a].tokens : 0) - (u[b] ? u[b].tokens : 0);
+    if (d !== 0) return d;
+    return a === 'gemini' ? -1 : b === 'gemini' ? 1 : 0;
+  });
+  var b = sortedTok[0];
+  var t = availList.map(function (id) { return NAME[id] + ' ' + (u[id] ? u[id].tokens : 0).toLocaleString(); }).join(' / ');
   return { agent: b, reason: '위젯 사용량 없음 · 오늘 토큰 ' + t + ' → 덜 쓴 ' + NAME[b], basis: 'tokens' };
 }
 
 function newJob(o) {
+  var target = o.target || 'auto';
   var j = {
-    id: 'j' + (seq++).toString(36), at: Date.now(), prompt: o.prompt, target: o.target || 'auto', cont: !!o.cont,
+    id: 'j' + (seq++).toString(36), at: Date.now(), prompt: o.prompt, target: target, cont: !!o.cont,
+    scope: o.scope || (target === 'auto' ? 'collab' : 'solo'), soloAuto: !!o.soloAuto, sessionId: o.sessionId || '',
     parent: o.parent || '', thread: o.thread || '', depth: o.depth || 0, from: o.from || 'user', prefer: o.prefer || '', worker: o.worker || '', status: 'queued',
     role: o.role || '', phase: o.phase || '', round: o.round || 0, verdict: '',
     agent: '', model: '', workspace: o.workspace ? path.resolve(o.workspace) : workspaceOf(), reason: o.reason || '', reply: '', error: '', usage: null, weighted: 0, cost: 0, files: [], started: 0, ended: 0, handoff: '', tries: []
@@ -471,40 +646,47 @@ function mergeFiles(base, extra) {
   return out;
 }
 
-function preamble(agent, job) {
-  var ws = job.workspace;
-  var w = widgetUsage(), u = todayUsage();
-  var lines = [
-    '너는 작업 폴더 ' + ws + ' 에서 Claude와 Gemini가 함께 일하는 팀의 ' + NAME[agent] + '다.',
-    '사용자는 협업 센터 입력창 하나로 둘에게 일을 주고, 둘의 답을 같은 대화 기록에서 본다.',
-    '',
-    '[규칙]',
-    '- 작업 폴더에 CLAUDE.md나 AGENTS.md가 있으면 먼저 읽고 그 규칙을 따른다. 답은 한국어로 짧고 구체적으로.',
-    '- git commit·push·브랜치 변경은 하지 않는다(커밋은 사용자가 검토 후에 한다).',
-    '- 파일을 고쳤다면 무엇을 왜 고쳤는지 파일 경로와 함께 적는다.',
-    '- 로그인·OAuth·비밀번호 입력은 하지 않는다.'
-  ];
-  if (agent === 'gemini') lines.push('- 터미널(셸) 명령은 실행하지 않는다(무인 실행이라 자동 거부되고 작업이 멈춘다). 파일 도구만 쓴다.');
-  var mine = w.fresh ? w[agent].headroom : null, yours = w.fresh ? w[OTHER[agent]].headroom : null;
-  if (mine !== null && yours !== null) lines.push('', '[남은 사용량] 너 ' + mine + '% · 상대(' + NAME[OTHER[agent]] + ') ' + yours + '%');
-  else lines.push('', '[오늘 토큰] 너 ' + u[agent].tokens.toLocaleString() + ' · 상대(' + NAME[OTHER[agent]] + ') ' + u[OTHER[agent]].tokens.toLocaleString());
+function preamble(agent, job, resuming) {
+  var lines;
+  if (resuming) {
+    lines = ['(같은 대화를 이어서 진행한다. 앞의 규칙을 그대로 따른다.)'];
+  } else {
+    var ws = job.workspace;
+    var w = widgetUsage(), u = todayUsage();
+    lines = [
+      '너는 작업 폴더 ' + ws + ' 에서 Claude·Codex·Gemini가 함께 일하는 팀의 ' + NAME[agent] + '다.',
+      '사용자는 협업 센터 입력창 하나로 AI들에게 일을 주고, 답을 같은 대화 기록에서 본다.',
+      '',
+      '[규칙]',
+      '- 작업 폴더에 CLAUDE.md나 AGENTS.md가 있으면 먼저 읽고 그 규칙을 따른다. 답은 한국어로 짧고 구체적으로.',
+      '- git commit·push·브랜치 변경은 하지 않는다(커밋은 사용자가 검토 후에 한다).',
+      '- 파일을 고쳤다면 무엇을 왜 고쳤는지 파일 경로와 함께 적는다.',
+      '- 로그인·OAuth·비밀번호 입력은 하지 않는다.'
+    ];
+    if (agent === 'gemini') lines.push('- 터미널(셸) 명령은 실행하지 않는다(무인 실행이라 자동 거부되고 작업이 멈춘다). 파일 도구만 쓴다.');
+    var mine = w.fresh && w[agent] ? w[agent].headroom : null;
+    if (mine !== null) lines.push('', '[남은 사용량] 너(' + NAME[agent] + ') ' + mine + '%');
+    else lines.push('', '[오늘 토큰] 너(' + NAME[agent] + ') ' + (u[agent] ? u[agent].tokens : 0).toLocaleString());
+  }
 
   var prev = job.parent ? jobs.filter(function (x) { return x.id === job.parent; })[0] : null;
   var tr = threadRoles[job.thread];
   if (job.phase === 'plan') {
     lines.push('', '[역할: 지시자 · 계획]',
       '너는 지시자다. 파일을 고치지 말고, 작업자(상대)가 그대로 따라 할 수 있는 단계별 지시를 써라. 바꿀 파일 경로와 완료 기준을 적어라.');
-    var worker = (tr && tr.worker) || OTHER[agent];
+    var worker = (tr && tr.worker) || nextAvailableOther(agent, null) || OTHER[agent] || 'gemini';
     if (worker === 'gemini') {
       lines.push('작업자는 셸(터미널) 명령을 실행할 수 없고 파일 도구만 쓸 수 있다. 명령 실행을 지시하지 마라.');
     } else if (worker === 'claude') {
       lines.push('작업자는 파일 도구와 node tests/*, npm test, git status/diff/log 명령만 쓸 수 있다.');
+    } else if (worker === 'codex') {
+      lines.push('작업자는 Codex CLI로 파일 도구와 테스트·git 조회 명령을 쓸 수 있다.');
     }
   } else if (job.phase === 'work' && job.role === 'worker') {
     lines.push('', '[역할: 작업자 · ' + (job.round > 0 ? '수정 ' + job.round + '차' : '실행') + ']',
       '너는 작업자다. 아래 지시대로 파일을 고치고, 바꾼 파일 경로와 결과를 짧게 보고하라.');
     if (job.round > 0) {
-      if (tr && tr.planReply) lines.push('', '[처음 지시]', clip(tr.planReply, 8000));
+      if (!resuming && tr && tr.planReply) lines.push('', '[처음 지시]', clip(tr.planReply, 8000));
       if (prev) lines.push('', '[검토에서 고칠 점]', clip(prev.reply, 8000));
     } else if (prev) {
       lines.push('', '[지시]', clip(prev.reply, 8000));
@@ -514,7 +696,7 @@ function preamble(agent, job) {
       '너는 지시자다. 파일을 고치지 말고, 아래 작업자의 답과 바뀐 파일을 보고 요청과 지시가 제대로 됐는지 검토하라.',
       '문제가 있으면 고칠 점을 구체적으로 적고, 답의 맨 마지막 줄을 정확히 `판정: 통과` 또는 `판정: 수정 필요` 로 써라.');
     var changedFiles = (tr && tr.files && tr.files.length) ? tr.files : (prev && prev.files ? prev.files : []);
-    if (prev) lines.push('', '[작업자 답]', clip(prev.reply, 8000));
+    if (prev) lines.push('', '[작업자 답]', clip(prev.reply, resuming ? 3000 : 8000));
     lines.push('', '[바뀐 파일]', changedFiles.length ? changedFiles.join('\n') : '(없음)');
   } else if (prev) {
     lines.push('', '[앞 단계] ' + NAME[prev.agent] + '가 너에게 넘긴 일이다. 그 답 요약:', short(prev.reply, 2500));
@@ -526,18 +708,47 @@ function preamble(agent, job) {
 var CLAUDE_TOOLS_WORK = 'Read,Edit,Write,Glob,Grep,Bash(node tests/*),Bash(node tools/*),Bash(npm test*),Bash(git status*),Bash(git diff*),Bash(git log*)';
 var CLAUDE_TOOLS_READONLY = 'Read,Glob,Grep,Bash(git status*),Bash(git diff*),Bash(git log*)';
 
-function claudeArgs(prompt, job) {
+function claudeArgs(prompt, job, sid) {
   var readOnly = job.role === 'director' || job.phase === 'plan' || job.phase === 'review';
   var a = ['-p', prompt, '--output-format', 'json', '--permission-mode', 'acceptEdits',
     '--allowedTools', readOnly ? CLAUDE_TOOLS_READONLY : CLAUDE_TOOLS_WORK];
   if (job.model) a.push('--model', job.model);
-  if (job.cont && agentState.claude.lastSession) a.push('--resume', agentState.claude.lastSession);
+  var sessionId = sid === undefined ? sessionIdForJob('claude', job) : sid;
+  if (sessionId) a.push('--resume', sessionId);
   return a;
 }
-function geminiArgs(prompt, job) {
+function geminiArgs(prompt, job, sid) {
   var a = ['-p', prompt, '--model', job.model, '--mode', 'accept-edits', '--output-format', 'json', '--add-dir', job.workspace, '--print-timeout', '1500s'];
-  if (job.cont && agentState.gemini.lastSession) a.push('--conversation', agentState.gemini.lastSession);
+  var sessionId = sid === undefined ? sessionIdForJob('gemini', job) : sid;
+  if (sessionId) a.push('--conversation', sessionId);
   return a;
+}
+function codexArgs(prompt, job, sid) {
+  var readOnly = job.role === 'director' || job.phase === 'plan' || job.phase === 'review';
+  var sessionId = sid === undefined ? sessionIdForJob('codex', job) : sid;
+  var a;
+  if (sessionId) {
+    a = ['exec', 'resume', sessionId, '--json', '--skip-git-repo-check'];
+  } else {
+    a = ['exec', '--json', '--skip-git-repo-check', '-C', job.workspace];
+    if (readOnly) a.push('--sandbox', 'read-only');
+    else a.push('--full-auto');
+  }
+  if (job.model) a.push('-m', job.model);
+  a.push(prompt);
+  return a;
+}
+/* Windows에서 npm 글로벌 .cmd 래퍼(codex.cmd 등)를 shell 없이 안전하게 실행하기 위해
+   대응하는 Node 스크립트가 있으면 process.execPath(node)로 직접 실행한다. */
+function resolveSpawn(bin, args) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin)) {
+    var dir = path.dirname(bin);
+    var js = path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+    if (fs.existsSync(js)) {
+      return { file: process.execPath, args: [js].concat(args) };
+    }
+  }
+  return { file: bin, args: args };
 }
 
 /* stdout에서 마지막 JSON 객체를 꺼낸다 */
@@ -549,7 +760,8 @@ function lastJson(s) {
 
 function parseResult(agent, stdout, stderr, err) {
   var j = lastJson(stdout);
-  var r = { ok: false, reply: '', usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, cost: 0, session: '', problem: '' };
+  var raw = short((stdout || '') + '\n' + (stderr || ''), 2000);
+  var r = { ok: false, reply: '', raw: raw, usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, cost: 0, session: '', problem: '' };
   if (agent === 'claude' && j) {
     var u = j.usage || {};
     r.usage = { input: u.input_tokens || 0, output: u.output_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0 };
@@ -557,16 +769,48 @@ function parseResult(agent, stdout, stderr, err) {
     r.reply = j.result || '';
     r.ok = !j.is_error;
     if (/not logged in|\/login/i.test(r.reply)) r.problem = '로그인 필요';
-    else if (/limit|quota|rate/i.test(r.reply) && !r.ok) r.problem = '사용 한도';
+    else if (/usage limit|rate limit|quota|limit reached|too many requests|429/i.test(r.reply) && !r.ok) r.problem = '사용 한도';
   } else if (agent === 'gemini' && j) {
     var g = j.usage || {};
     r.usage = { input: g.input_tokens || 0, output: (g.output_tokens || 0) + (g.thinking_tokens || 0), cacheWrite: 0, cacheRead: g.cache_read_tokens || 0 };
     r.session = j.conversation_id || '';
     r.reply = j.response || '';
     r.ok = j.status === 'SUCCESS' && !!r.reply;
+  } else if (agent === 'codex') {
+    var evLines = String(stdout || '').split(/\r?\n/).filter(function (l) { return /^\s*\{/.test(l); });
+    var foundEvent = false;
+    var errMsg = '';
+    evLines.forEach(function (line) {
+      var ev; try { ev = JSON.parse(line); } catch (e) { return; }
+      if (!ev || typeof ev !== 'object') return;
+      foundEvent = true;
+      if (ev.type === 'thread.started' && ev.thread_id) r.session = ev.thread_id;
+      if (ev.type === 'item.completed' && ev.item) {
+        if (ev.item.type === 'agent_message' && typeof ev.item.text === 'string' && ev.item.text.trim()) {
+          r.reply = ev.item.text;
+        }
+      }
+      if (ev.type === 'turn.completed' && ev.usage) {
+        r.usage = {
+          input: ev.usage.input_tokens || 0,
+          output: ev.usage.output_tokens || 0,
+          cacheWrite: 0,
+          cacheRead: ev.usage.cached_input_tokens || 0
+        };
+      }
+      if (ev.type === 'error' && ev.message) errMsg = ev.message;
+      if (ev.type === 'turn.failed' && ev.error && ev.error.message) errMsg = ev.error.message;
+    });
+    if (foundEvent) {
+      j = { codex: true };
+      r.ok = !err && !errMsg && !!r.reply;
+      if (!r.reply && errMsg) r.reply = errMsg;
+      var checkText = (errMsg || r.reply || raw || '');
+      if (/not logged in|login|unauthorized|401|api key/i.test(checkText) && !r.ok) r.problem = '로그인 필요';
+      else if (/usage limit|rate limit|quota|limit reached|too many requests|429/i.test(checkText) && !r.ok) r.problem = '사용 한도';
+    }
   }
   if (!j) {
-    var raw = short((stdout || '') + '\n' + (stderr || ''), 2000);
     if (raw) {
       r.reply = raw;
       if (/not logged in|login/i.test(r.reply)) r.problem = '로그인 필요';
@@ -584,6 +828,21 @@ function parseResult(agent, stdout, stderr, err) {
   return r;
 }
 
+function isSessionError(agent, r, err) {
+  if (!r || r.ok || (err && err.killed) || r.problem) return false;
+  var text = r.raw || r.reply || '';
+  if (agent === 'claude') {
+    return /no conversation found with session id/i.test(text);
+  }
+  if (agent === 'gemini') {
+    return /(conversation|session)[^\n]{0,60}(not found|does not exist|unknown|invalid|expired)/i.test(text);
+  }
+  if (agent === 'codex') {
+    return /(thread|session|conversation)[^\n]{0,60}(not found|does not exist|unknown|invalid|expired)/i.test(text);
+  }
+  return false;
+}
+
 /* 데스크톱 앱 안(Claude Code 세션)에서 센터를 켜면 앱 내부용 환경 변수(ANTHROPIC_BASE_URL, CLAUDE_CODE_* 등)가
    물려 들어와 Claude CLI가 사용자 로그인 대신 앱 내부 경로로 인증하려다 "Not logged in"이 된다 → 빼고 실행한다 */
 function cleanEnv() {
@@ -595,12 +854,16 @@ function cleanEnv() {
 var child = null;
 function runAgent(agent, job, done) {
   if (!BIN[agent]) {
-    return done({ ok: false, reply: NAME[agent] + ' 실행 파일이 없어요', usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, cost: 0, session: '', problem: '실행 파일 없음' });
+    return done({ ok: false, reply: NAME[agent] + ' 실행 파일이 없어요', raw: '', usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 }, cost: 0, session: '', problem: '실행 파일 없음' }, null);
   }
-  var prompt = preamble(agent, job);
-  var args = agent === 'claude' ? claudeArgs(prompt, job) : geminiArgs(prompt, job);
-  child = cp.execFile(BIN[agent], args, { cwd: job.workspace, env: cleanEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: JOB_TIMEOUT_MS, windowsHide: true },
-    function (err, stdout, stderr) { child = null; done(parseResult(agent, stdout, stderr, err)); });
+  var sid = sessionIdForJob(agent, job);
+  var prompt = preamble(agent, job, !!sid);
+  var rawArgs = agent === 'claude' ? claudeArgs(prompt, job, sid)
+    : agent === 'codex' ? codexArgs(prompt, job, sid)
+      : geminiArgs(prompt, job, sid);
+  var spawnSpec = resolveSpawn(BIN[agent], rawArgs);
+  child = cp.execFile(spawnSpec.file, spawnSpec.args, { cwd: job.workspace, env: cleanEnv(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: JOB_TIMEOUT_MS, windowsHide: true },
+    function (err, stdout, stderr) { child = null; done(parseResult(agent, stdout, stderr, err), err); });
 }
 
 function finish(job) {
@@ -634,8 +897,26 @@ function pump() {
       startAgent = fallbackPick.agent;
       if (!job.reason) job.reason = fallbackPick.reason;
     }
+  } else if (job.soloAuto) {
+    job.role = '';
+    job.phase = '';
+    if (job.cont && lastSoloAutoAgent && available(lastSoloAutoAgent)) {
+      startAgent = lastSoloAutoAgent;
+      job.reason = NAME[startAgent] + ' 대화 이어가기';
+    } else {
+      var soloPick = pickAgent('auto', job.prefer);
+      startAgent = soloPick.agent;
+      if (lastSoloAutoAgent && lastSoloAutoAgent !== startAgent) {
+        job.cont = false;
+        job.reason = NAME[lastSoloAutoAgent] + ' 사용 불가 → ' + soloPick.reason;
+      } else {
+        job.reason = soloPick.reason;
+      }
+      if (available(startAgent)) lastSoloAutoAgent = startAgent;
+    }
   } else if (job.from === 'user' && job.target === 'auto') {
-    var roles = pickRoles(usageInput(), lastAuto, { claude: available('claude'), gemini: available('gemini') }, job.worker);
+    job.cont = false;
+    var roles = pickRoles(usageInput(), lastAuto, availabilityMap(), job.worker);
     job.reason = roles.reason;
     if (roles.solo) {
       job.role = '';
@@ -645,7 +926,7 @@ function pump() {
       if (available(roles.worker) && !roles.pinned) lastAuto = roles.worker;
     } else {
       if (!roles.pinned) lastAuto = roles.worker;   // 지정은 다음 자동 배정의 '유지' 기준을 흔들지 않는다
-      threadRoles[job.thread] = { director: roles.director, worker: roles.worker, rootPrompt: job.prompt, planReply: '', files: [] };
+      threadRoles[job.thread] = { director: roles.director, worker: roles.worker, rootPrompt: job.prompt, planReply: '', files: [], sessions: {} };
       job.role = 'director';
       job.phase = 'plan';
       job.round = 0;
@@ -660,21 +941,43 @@ function pump() {
   var before = gitStatus(job.workspace);
   var beforeSnap = snapshotFiles(job.workspace, before.map(function (l) { return l.slice(3); }));
   (function attempt(agent) {
+    if (sessionScopeOf(job) === 'solo' && job.cont && !job.sessionId && agentState[agent] && agentState[agent].soloSession && agentState[agent].soloTokens > SESSION_TOKEN_LIMIT) {
+      clearSessions('solo', agent, { internal: true });
+      job.cont = false;
+      job.reason = (job.reason ? job.reason + ' · ' : '') + '대화가 길어 새 대화로 시작';
+    }
     job.agent = agent;
     job.model = settings.models[agent] || '';
     job.tries.push(agent);
-    runAgent(agent, job, function (r) {
+    runAgent(agent, job, function (r, err) {
       var entry = { at: Date.now(), agent: agent, source: 'center', job: job.id, model: job.model, usage: r.usage, weighted: weighted(r.usage), cost: r.cost };
       if (entry.weighted > 0) appendJsonl(FILES.ledger, entry);
       job.usage = r.usage; job.weighted = (job.weighted || 0) + entry.weighted; job.cost = (job.cost || 0) + (r.cost || 0);
-      if (r.session) agentState[agent].lastSession = r.session;
+      if (r.session) {
+        saveAgentSession(agent, job, r.session, r.usage);
+        if (job.role && threadRoles[job.thread] && threadRoles[job.thread].sessions) {
+          threadRoles[job.thread].sessions[agent] = r.session;
+        }
+      }
       if (r.problem) setProblem(agent, r.problem);
       else if (r.ok) setProblem(agent, '');
-      // 자동 배정(단독)이었고 실패했으면 다른 쪽으로 한 번 넘긴다. 역할 흐름에서는 역할을 바꾸지 않고 멈춘다.
-      if (!r.ok && job.target === 'auto' && !job.role && job.tries.length < 2 && available(OTHER[agent]) && !job.stopped) {
-        job.reason += ' · ' + NAME[agent] + ' 실패(' + (r.problem || short(r.reply, 60)) + ') → ' + NAME[OTHER[agent]] + '로 바꿈';
-        return attempt(OTHER[agent]);
+      // 이전 세션 ID가 만료·거부되어 실패한 경우에만 한 번 새 세션으로 자동 폴백한다.
+      if ((job.cont || job.sessionId) && !job.sessionFallbackTried && !job.stopped && isSessionError(agent, r, err)) {
+        job.tries.pop();
+        job.cont = false;
+        job.sessionId = '';
+        job.sessionFallbackTried = true;
+        clearSessions(sessionScopeOf(job), agent, { internal: true });
+        return attempt(agent);
       }
+      // 자동 배정(단독)이었고 실패했으면 다른 쪽으로 한 번 넘긴다. 역할 흐름에서는 역할을 바꾸지 않고 멈춘다.
+      var fallbackAgent = (!r.ok && job.target === 'auto' && !job.role && !job.stopped) ? nextAvailableOther(agent, job.tries) : '';
+      if (fallbackAgent) {
+        if (job.soloAuto) job.cont = false;
+        job.reason += ' · ' + NAME[agent] + ' 실패(' + (r.problem || short(r.reply, 60)) + ') → ' + NAME[fallbackAgent] + '로 바꿈';
+        return attempt(fallbackAgent);
+      }
+      if (r.ok && job.soloAuto) lastSoloAutoAgent = agent;
       job.reply = r.reply; job.status = job.stopped ? 'stopped' : r.ok ? 'done' : 'failed';
       job.error = r.ok ? '' : job.stopped ? '사용자가 멈춤' : (r.problem || '실패');
       var after = gitStatus(job.workspace);
@@ -689,15 +992,16 @@ function pump() {
         } else if (job.phase === 'plan') {
           curRoles.planReply = job.reply;
           newJob({
-            prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+            prompt: curRoles.rootPrompt, target: 'auto', scope: 'collab', parent: job.id, thread: job.thread, depth: job.depth + 1,
             from: agent, role: 'worker', phase: 'work', round: job.round, front: true, workspace: job.workspace,
             reason: NAME[curRoles.director] + ' 지시 완료 → ' + NAME[curRoles.worker] + ' 작업'
           });
         } else if (job.phase === 'work') {
           curRoles.files = mergeFiles(curRoles.files, job.files);
           newJob({
-            prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+            prompt: curRoles.rootPrompt, target: 'auto', scope: 'collab', parent: job.id, thread: job.thread, depth: job.depth + 1,
             from: agent, role: 'director', phase: 'review', round: job.round, front: true, workspace: job.workspace,
+            sessionId: (curRoles.sessions && curRoles.sessions[curRoles.director]) || '',
             reason: NAME[curRoles.worker] + ' 작업 완료 → ' + NAME[curRoles.director] + ' 검토'
           });
         } else if (job.phase === 'review') {
@@ -705,8 +1009,9 @@ function pump() {
           if (job.verdict === 'revise' && job.round < MAX_REVIEW_ROUNDS) {
             var nextRound = job.round + 1;
             newJob({
-              prompt: curRoles.rootPrompt, target: 'auto', parent: job.id, thread: job.thread, depth: job.depth + 1,
+              prompt: curRoles.rootPrompt, target: 'auto', scope: 'collab', parent: job.id, thread: job.thread, depth: job.depth + 1,
               from: agent, role: 'worker', phase: 'work', round: nextRound, front: true, workspace: job.workspace,
+              sessionId: (curRoles.sessions && curRoles.sessions[curRoles.worker]) || '',
               reason: NAME[curRoles.director] + ' 수정 요청(라운드 ' + nextRound + ') → ' + NAME[curRoles.worker] + ' 재작업'
             });
           } else {
@@ -721,6 +1026,7 @@ function pump() {
             newJob({
               prompt: handoffMatch[2].trim(),
               target: nextTarget,
+              scope: job.scope,
               parent: job.id,
               thread: job.thread,
               depth: job.depth + 1,
@@ -751,13 +1057,14 @@ function parseVerdict(reply) {
 function parseHandoff(reply) {
   var lines = String(reply || '').trim().split(/\r?\n/);
   var last = (lines[lines.length - 1] || '').trim().replace(/^`|`$/g, '');
-  var m = /^@(claude|클로드|제미나이|gemini)\s*[:：]\s*(.+)$/i.exec(last);
+  var m = /^@(claude|클로드|codex|코덱스|gpt|제미나이|gemini)\s*[:：]\s*(.+)$/i.exec(last);
   return m && m[2].trim().length > 3 ? m : null;
 }
 
 function normalizeHandoffTarget(raw) {
   var t = String(raw || '').trim().toLowerCase();
   if (t === 'claude' || t === '클로드') return 'claude';
+  if (t === 'codex' || t === '코덱스' || t === 'gpt') return 'codex';
   if (t === 'gemini' || t === '제미나이') return 'gemini';
   return '';
 }
@@ -995,8 +1302,7 @@ function workspaceJobs(ws) {
 }
 function onWorkspaceChanged() {
   sessionStartedAt = Date.now();
-  agentState.claude.lastSession = '';
-  agentState.gemini.lastSession = '';
+  clearSessions('all');
   if (queue.length) {
     var cancelled = queue.splice(0, queue.length);
     var now = Date.now();
@@ -1013,7 +1319,7 @@ function onWorkspaceChanged() {
 
 /* ---------------- 상태 ---------------- */
 function publicJob(j) {
-  return { id: j.id, at: j.at, prompt: j.prompt, target: j.target, prefer: j.prefer, cont: j.cont, parent: j.parent, thread: j.thread || j.id,
+  return { id: j.id, at: j.at, prompt: j.prompt, target: j.target, scope: j.scope || (j.target === 'auto' ? 'collab' : 'solo'), prefer: j.prefer, cont: j.cont, parent: j.parent, thread: j.thread || j.id,
     depth: j.depth, from: j.from, status: j.status,
     role: j.role || '', phase: j.phase || '', round: j.round || 0, verdict: j.verdict || '',
     agent: j.agent, model: j.model || '', reason: j.reason, reply: j.reply, error: j.error,
@@ -1060,10 +1366,13 @@ function state() {
       // busy: this center's job. external: agy runs started elsewhere (another center, tools/gemini.sh, a terminal)
       return { id: a, name: NAME[a], supported: canRun(a), bin: !!BIN[a], model: settings.models[a] || '', problem: problemOf(a),
         busy: own, external: a === 'gemini' && !own && gr > 0,
-        today: u[a], headroom: w[a].headroom, canContinue: !!agentState[a].lastSession };
+        today: u[a], headroom: w[a].headroom,
+        canContinue: !!(agentState[a].soloSession || agentState[a].collabSession),
+        canContinueSolo: !!agentState[a].soloSession,
+        canContinueCollab: !!agentState[a].collabSession };
     }),
     next: pickAgent(settings.mode === 'auto' ? 'auto' : settings.mode),
-    roles: settings.mode === 'auto' ? pickRoles(usageInput(w, u), lastAuto, { claude: available('claude'), gemini: available('gemini') }) : null,
+    roles: settings.mode === 'auto' ? pickRoles(usageInput(w, u), lastAuto, availabilityMap()) : null,
     running: running ? publicJob(running) : null,
     queue: queue.map(publicJob),
     jobs: wsJobs.slice(-120).map(function (j) { var p = publicJob(j); p.thread = threadIdIn(j, wsById); p.past = isPastJob(j); return p; }),
@@ -1101,6 +1410,14 @@ var server = http.createServer(function (req, res) {
         if (!prompt || prompt.length > 20000) return sendJson(res, 400, { error: '요청 내용이 비었거나 너무 깁니다' });
         var mode = loadSettings().mode;
         var target = b.target === undefined || b.target === null || b.target === '' ? mode : b.target;   // 보낼 때 고르지 않으면 설정의 방식을 따른다
+        var soloAuto = target === 'solo-auto';
+        if (soloAuto) {
+          if (!enabledAgents().some(canRun)) {
+            return sendJson(res, 400, { error: '협업을 실행할 수 있는 AI(Claude·Gemini)가 위젯 설정에서 꺼져 있어요' });
+          }
+          var sj = newJob({ prompt: prompt, target: 'auto', scope: 'solo', soloAuto: true, cont: !!b.cont });
+          return sendJson(res, 200, { id: sj.id });
+        }
         if (target !== 'auto') {
           var targetError = agentRequestError(target, 'target');
           if (targetError) return sendJson(res, 400, { error: targetError });
@@ -1138,8 +1455,17 @@ var server = http.createServer(function (req, res) {
       return setTimeout(function () { server.close(); process.exit(0); }, 100);
     }
     if (u.pathname === '/api/clear-problem') {
+      refreshBins();
       AGENT_DEFS.forEach(function (d) { setProblem(d.id, baseProblem(d.id)); });
       return sendJson(res, 200, { ok: true });
+    }
+    if (u.pathname === '/api/new-session') {
+      return readBody(req, function (b) {
+        var scope = b && (b.scope === 'solo' || b.scope === 'collab' || b.scope === 'all') ? b.scope : 'all';
+        var agent = b && typeof b.agent === 'string' && b.agent ? b.agent : 'all';
+        clearSessions(scope, agent);
+        sendJson(res, 200, { ok: true });
+      });
     }
     return send(res, 404, 'text/plain; charset=utf-8', '없음');
   }
@@ -1147,7 +1473,7 @@ var server = http.createServer(function (req, res) {
   if (u.pathname === '/api/state') return sendJson(res, 200, state());
   if (u.pathname === '/api/settings') return sendJson(res, 200, loadSettings());
   if (u.pathname === '/api/models') {
-    return geminiModels(function (gm, err) { sendJson(res, 200, { claude: CLAUDE_MODELS, gemini: gm, error: err }); });
+    return geminiModels(function (gm, err) { sendJson(res, 200, { claude: CLAUDE_MODELS, codex: CODEX_MODELS, gemini: gm, error: err }); });
   }
   var tm = /^\/api\/thread\/([A-Za-z0-9]{1,40})$/.exec(u.pathname);
   if (tm) return sendJson(res, 200, { id: tm[1], jobs: thread(tm[1]) });
@@ -1196,9 +1522,14 @@ module.exports = {
   fnv1a: fnv1a,
   pickRoles: pickRoles,
   parseResult: parseResult,
+  isSessionError: isSessionError,
+  preamble: preamble,
   parseVerdict: parseVerdict,
   parseHandoff: parseHandoff,
   normalizeHandoffTarget: normalizeHandoffTarget,
+  sessionIdForJob: sessionIdForJob,
+  saveAgentSession: saveAgentSession,
+  clearSessions: clearSessions,
   snapshotFiles: snapshotFiles,
   changedSince: changedSince,
   readHistory: readHistory,

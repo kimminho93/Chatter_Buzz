@@ -80,27 +80,34 @@ ok(r9.worker === 'gemini' && r9.director === 'claude' && r9.solo === false, 'fre
 var r10 = pickRoles({ fresh: true, claude: { headroom: null }, gemini: { headroom: 80 }, today: { claude: { tokens: 500 }, gemini: { tokens: 3000 } } }, '', BOTH);
 ok(r10.worker === 'claude' && r10.director === 'gemini' && r10.solo === false, '한쪽 headroom이 null이면 오늘 토큰 적은 쪽이 작업자');
 
-console.log('pickRoles — 한쪽 사용 불가 또는 여유 < 5 → solo');
+console.log('pickRoles — 한쪽 사용 불가 또는 여유 < 15 → solo');
 var r11 = pickRoles({ fresh: true, claude: { headroom: 90 }, gemini: { headroom: 50 } }, '', { claude: false, gemini: true });
 ok(r11.solo === true && r11.director === null && r11.worker === 'gemini', 'Claude 사용 불가면 Gemini 단독(solo)');
 
 var r12 = pickRoles({ fresh: true, claude: { headroom: 50 }, gemini: { headroom: 90 } }, '', { claude: true, gemini: false });
 ok(r12.solo === true && r12.director === null && r12.worker === 'claude', 'Gemini 사용 불가면 Claude 단독(solo)');
 
-var r13 = pickRoles({ fresh: true, claude: { headroom: 4 }, gemini: { headroom: 60 } }, 'claude', BOTH);
-ok(r13.solo === true && r13.director === null && r13.worker === 'gemini', 'Claude 여유가 5% 미만(4%)이면 Gemini 단독(solo)');
+var r13 = pickRoles({ fresh: true, claude: { headroom: 12 }, gemini: { headroom: 60 } }, 'claude', BOTH);
+ok(r13.solo === true && r13.director === null && r13.worker === 'gemini', 'Claude 여유가 15% 미만(12%)이면 Gemini 단독(solo)');
 
 var r14 = pickRoles({ fresh: true, claude: { headroom: 60 }, gemini: { headroom: 0 } }, 'gemini', BOTH);
-ok(r14.solo === true && r14.director === null && r14.worker === 'claude', 'Gemini 여유가 5% 미만(0%)이면 Claude 단독(solo)');
+ok(r14.solo === true && r14.director === null && r14.worker === 'claude', 'Gemini 여유가 15% 미만(0%)이면 Claude 단독(solo)');
 
-var r15 = pickRoles({ fresh: true, claude: { headroom: 60 }, gemini: { headroom: 5 } }, '', BOTH);
-ok(r15.solo === false && r15.worker === 'claude' && r15.director === 'gemini', '여유가 정확히 5%면 solo가 아니라 협업한다');
+var r15 = pickRoles({ fresh: true, claude: { headroom: 60 }, gemini: { headroom: 15 } }, '', BOTH);
+ok(r15.solo === false && r15.worker === 'claude' && r15.director === 'gemini', '여유가 정확히 15%면 solo가 아니라 협업한다');
 
-var r16 = pickRoles({ fresh: true, claude: { headroom: 2 }, gemini: { headroom: 3 } }, '', BOTH);
-ok(r16.solo === true && r16.director === null && r16.worker === 'gemini', '둘 다 여유 5% 미만이면 solo로 폴백한다');
+var r16 = pickRoles({ fresh: true, claude: { headroom: 10 }, gemini: { headroom: 12 } }, '', BOTH);
+ok(r16.solo === true && r16.director === null && r16.worker === 'gemini', '둘 다 여유 15% 미만이면 solo로 폴백한다');
 
 var r17 = pickRoles({ fresh: true, claude: { headroom: 50 }, gemini: { headroom: 50 } }, '', { claude: false, gemini: false });
 ok(r17.solo === true && r17.director === null && r17.worker === 'gemini', '둘 다 사용 불가면 solo로 폴백한다');
+
+console.log('pickRoles — 3인(Claude·Codex·Gemini) 배정');
+var THREE = { claude: true, codex: true, gemini: true };
+var t1 = pickRoles({ fresh: true, claude: { headroom: 30 }, codex: { headroom: 85 }, gemini: { headroom: 60 } }, '', THREE);
+ok(t1.solo === false && t1.worker === 'codex' && t1.director === 'gemini', '3인 중 여유 1등(Codex)이 작업, 2등(Gemini)이 지시');
+var t2 = pickRoles({ fresh: true, claude: { headroom: 30 }, codex: { headroom: 85 }, gemini: { headroom: 60 } }, '', THREE, 'claude');
+ok(t2.solo === false && t2.worker === 'claude' && t2.director === 'codex' && t2.pinned, '3인 중 Claude 작업 지정 시 남은 AI 중 가장 여유 많은 Codex가 지시');
 
 console.log('parseVerdict');
 ok(parseVerdict('잘 수정됐습니다.\n판정: 통과') === 'pass', '마지막 줄 "판정: 통과" → pass');

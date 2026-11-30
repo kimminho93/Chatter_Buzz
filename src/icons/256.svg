@@ -1,25 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
-  <rect x="4" y="36" width="248" height="184" rx="16" stroke="#D97757" stroke-width="8"></rect>
-  <rect x="15" y="72" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="38" y="72" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="61" y="72" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="84" y="72" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="107" y="72" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="130" y="72" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="153" y="72" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="176" y="72" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="199" y="72" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="222" y="72" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="15" y="136" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="38" y="136" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="61" y="136" width="19" height="48" rx="4" fill="#D97757"></rect>
-  <rect x="84" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="107" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="130" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="153" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="176" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="199" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <rect x="222" y="136" width="19" height="48" rx="4" fill="#F3D6CC"></rect>
-  <path d="M 134 72 L 143 72 L 143 120 L 134 120 C 131.791 120 130 118.209 130 116 L 130 76 C 130 73.791 131.791 72 134 72 Z" fill="#D97757"></path>
-  <path d="M 88 136 L 89 136 L 89 184 L 88 184 C 85.791 184 84 182.209 84 180 L 84 140 C 84 137.791 85.791 136 88 136 Z" fill="#D97757"></path>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow2" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#4A3B32" flood-opacity="0.12"/>
+    </filter>
+    <!-- 부드러운 파스텔 그라데이션 3종 -->
+    <linearGradient id="pastelClaude" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF8A65"/>
+      <stop offset="100%" stop-color="#FFB74D"/>
+    </linearGradient>
+    <linearGradient id="pastelGPT" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4DB6AC"/>
+      <stop offset="100%" stop-color="#80CBC4"/>
+    </linearGradient>
+    <linearGradient id="pastelGemini" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#64B5F6"/>
+      <stop offset="100%" stop-color="#B39DDB"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 부드러운 버터 크림 배경 -->
+  <rect x="16" y="16" width="480" height="480" rx="120" fill="#FFF8E7"/>
+
+  <!-- 둥글둥글 회전하는 3색 리본 링 -->
+  <g filter="url(#shadow2)" transform="translate(256,256)">
+    <!-- 3개의 둥근 캡(round cap) 호가 서로 맞물려 도는 형태 -->
+    <path d="M -135 -68 A 152 152 0 0 1 135 -68"
+          fill="none" stroke="url(#pastelClaude)" stroke-width="64" stroke-linecap="round"/>
+    <path d="M 135 -68 A 152 152 0 0 1 0 152"
+          fill="none" stroke="url(#pastelGPT)" stroke-width="64" stroke-linecap="round"/>
+    <path d="M 0 152 A 152 152 0 0 1 -135 -68"
+          fill="none" stroke="url(#pastelGemini)" stroke-width="64" stroke-linecap="round"/>
+  </g>
+
+  <!-- 중앙 말풍선 느낌의 둥근 코어 -->
+  <g filter="url(#shadow2)">
+    <circle cx="256" cy="256" r="102" fill="#FFFFFF"/>
+    <!-- 작은 말풍선 꼬리 포인트 (오른쪽 아래) -->
+    <path d="M 320 330 L 352 356 L 302 344 Z" fill="#FFFFFF"/>
+  </g>
+
+  <!-- 귀여운 Buzz 텍스트 -->
+  <text x="256" y="282"
+        text-anchor="middle"
+        font-family="'Nunito', 'Quicksand', 'Arial Rounded MT Bold', 'Segoe UI', sans-serif"
+        font-weight="900"
+        font-size="66"
+        letter-spacing="-1.5"
+        fill="#4E342E">Buzz</text>
+
+  <!-- 상단 중앙에 앉아있는 귀여운 아기 꿀벌 -->
+  <g transform="translate(256, 200)">
+    <ellipse cx="-10" cy="-10" rx="10" ry="7" fill="#E1F5FE" stroke="#4E342E" stroke-width="2.5" transform="rotate(-25)"/>
+    <ellipse cx="10" cy="-10" rx="10" ry="7" fill="#E1F5FE" stroke="#4E342E" stroke-width="2.5" transform="rotate(25)"/>
+    <ellipse cx="0" cy="0" rx="16" ry="12" fill="#FFD54F" stroke="#4E342E" stroke-width="3"/>
+    <path d="M -4 -11.5 L -4 11.5 M 5 -11 L 5 11" stroke="#4E342E" stroke-width="3"/>
+    <!-- 눈과 볼터치 -->
+    <circle cx="-8" cy="-2" r="2" fill="#4E342E"/>
+    <circle cx="-11" cy="2" r="2.5" fill="#FF8A80" opacity="0.7"/>
+  </g>
 </svg>
