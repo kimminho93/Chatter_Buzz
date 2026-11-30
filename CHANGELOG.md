@@ -6,6 +6,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+## [2.26.0] - 2026-11-30
+
 ### Added
 
 - Add a Single AI page that sends a request straight to Claude or Gemini, next to the Collaboration page. Each page shows only its own conversations.
@@ -1781,4 +1783,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.1...v2.25.2
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.25.4]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.25.4
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.4...HEAD
+[2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.4...v2.26.0
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...HEAD
