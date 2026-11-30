@@ -2,7 +2,7 @@
 # Compatible with Windows PowerShell 5.1 and PowerShell 7.
 Set-StrictMode -Version 3.0
 
-$script:PackageName = 'claude-code-usage-monitor'
+$script:PackageName = 'chatter-buzz'
 $script:RepositoryUrl = 'https://github.com/CodeZeno/Claude-Code-Usage-Monitor'
 $script:Categories = @('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
