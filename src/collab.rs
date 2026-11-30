@@ -9,6 +9,7 @@
 //! threads with a short timeout, and an engine that is off, slow or answers
 //! garbage is reported as off rather than as an error.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -48,6 +49,8 @@ fn parse_connection(text: &str) -> Option<Connection> {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct EngineState {
+    #[serde(rename = "engineBuild")]
+    pub engine_build: String,
     pub now: f64,
     pub settings: Settings,
     pub workspace: Workspace,
@@ -100,6 +103,24 @@ pub struct Settings {
 pub struct Models {
     pub claude: String,
     pub gemini: String,
+    /// Models of any other agent, keyed by agent id.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl Models {
+    #[cfg(test)]
+    pub fn get(&self, id: &str) -> &str {
+        match id {
+            "claude" => &self.claude,
+            "gemini" => &self.gemini,
+            _ => self
+                .extra
+                .get(id)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(""),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -116,6 +137,26 @@ pub struct Usage {
     pub fresh: bool,
     pub claude: AgentUsage,
     pub gemini: AgentUsage,
+    /// Every other field: usage of further agents (Codex, Cursor, …) keyed by
+    /// agent id, plus bookkeeping such as `at`. Kept raw so an unexpected
+    /// field never makes the whole state unreadable.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl Usage {
+    /// Usage of any agent by id; `None` when the engine sent nothing for it.
+    pub fn get(&self, id: &str) -> Option<AgentUsage> {
+        match id {
+            "claude" => Some(self.claude.clone()),
+            "gemini" => Some(self.gemini.clone()),
+            _ => self
+                .extra
+                .get(id)
+                .filter(|value| value.is_object())
+                .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -134,11 +175,14 @@ pub struct UsageWindow {
     pub resets_at: f64,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Agent {
     pub id: String,
     pub name: String,
+    /// The engine can run this agent (CLI runner exists). Older engines only
+    /// sent runnable agents and no such field, hence the `true` default.
+    pub supported: bool,
     pub bin: bool,
     pub model: String,
     pub problem: String,
@@ -148,6 +192,23 @@ pub struct Agent {
     pub external: bool,
     pub today: Today,
     pub headroom: Option<f64>,
+}
+
+impl Default for Agent {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            supported: true,
+            bin: false,
+            model: String::new(),
+            problem: String::new(),
+            busy: false,
+            external: false,
+            today: Today::default(),
+            headroom: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -181,6 +242,7 @@ pub struct Job {
     pub at: f64,
     pub prompt: String,
     pub target: String,
+    pub worker: String,
     pub from: String,
     pub status: String,
     pub role: String,
@@ -325,6 +387,24 @@ pub struct ModelList {
     pub claude: Vec<ModelInfo>,
     pub gemini: Vec<ModelInfo>,
     pub error: String,
+    /// Model lists of any other agent, keyed by agent id.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl ModelList {
+    pub fn get(&self, id: &str) -> Vec<ModelInfo> {
+        match id {
+            "claude" => self.claude.clone(),
+            "gemini" => self.gemini.clone(),
+            _ => self
+                .extra
+                .get(id)
+                .filter(|value| value.is_array())
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default(),
+        }
+    }
 }
 
 pub fn fetch_models(connection: &Connection, timeout: Duration) -> Option<ModelList> {
@@ -391,6 +471,20 @@ const ENGINE_SERVER: &str = include_str!("../collab-engine/server.js");
 const ENGINE_PAGE: &str = include_str!("../collab-engine/page.html");
 const FIRST_PORT: u16 = 8787;
 const LAST_PORT: u16 = 8799;
+
+fn fnv1a_32(bytes: &[u8]) -> String {
+    let mut hash: u32 = 0x811c_9dc5;
+    for &byte in bytes {
+        hash ^= u32::from(byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    format!("{hash:08x}")
+}
+
+/// 내장된 `server.js` 바이트의 FNV-1a 32비트 식별값(8자리 소문자 16진수).
+pub fn bundled_engine_build() -> String {
+    fnv1a_32(ENGINE_SERVER.as_bytes())
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartError {
@@ -745,6 +839,51 @@ mod tests {
     }
 
     #[test]
+    fn parses_agents_beyond_claude_and_gemini() {
+        let state: EngineState = serde_json::from_str(
+            r#"{
+                "settings": {"mode": "auto", "models": {"claude": "", "gemini": "g", "codex": "gpt-x"}},
+                "usage": {"fresh": true, "at": 1795850000000,
+                          "claude": {"headroom": 40},
+                          "gemini": {"headroom": 60},
+                          "codex": {"headroom": 70, "session": {"used": 30, "resetsAt": 0}, "weekly": null},
+                          "cursor": {"headroom": null, "session": null, "weekly": null}},
+                "agents": [
+                    {"id": "claude", "name": "Claude", "supported": true, "bin": true},
+                    {"id": "codex", "name": "Codex", "supported": false, "problem": "협업 CLI 미지원", "headroom": 70}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let codex = state.usage.get("codex").unwrap();
+        assert_eq!(codex.headroom, Some(70.0));
+        assert_eq!(codex.session.as_ref().unwrap().used, 30.0);
+        assert_eq!(state.usage.get("cursor").unwrap().headroom, None);
+        assert_eq!(state.usage.get("claude").unwrap().headroom, Some(40.0));
+        assert!(state.usage.get("grok").is_none());
+        // Bookkeeping fields are kept but never read as an agent.
+        assert!(state.usage.get("at").is_none());
+        assert_eq!(state.settings.models.get("codex"), "gpt-x");
+        assert_eq!(state.settings.models.get("gemini"), "g");
+        assert!(state.agent("claude").unwrap().supported);
+        let codex_agent = state.agent("codex").unwrap();
+        assert!(!codex_agent.supported);
+        assert_eq!(codex_agent.problem, "협업 CLI 미지원");
+
+        // Engines from before this field only listed runnable agents.
+        let old: EngineState = serde_json::from_str(STATE).unwrap();
+        assert!(old.agents.iter().all(|agent| agent.supported));
+
+        let models: ModelList = serde_json::from_str(
+            r#"{"claude": [{"id": "", "name": "d"}], "gemini": [], "error": "", "codex": [{"id": "gpt-x", "name": "GPT X"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(models.get("codex")[0].id, "gpt-x");
+        assert_eq!(models.get("claude").len(), 1);
+        assert!(models.get("cursor").is_empty());
+    }
+
+    #[test]
     fn parses_history_and_past_flags() {
         let state: EngineState = serde_json::from_str(STATE).unwrap();
         let history = state.history.as_ref().unwrap();
@@ -963,6 +1102,17 @@ mod tests {
     }
 
     #[test]
+    fn fnv1a_32_matches_known_vectors() {
+        assert_eq!(fnv1a_32(b""), "811c9dc5");
+        assert_eq!(fnv1a_32(b"a"), "e40c292c");
+        let build = bundled_engine_build();
+        assert_eq!(build.len(), 8);
+        assert!(build
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    }
+
+    #[test]
     fn connection_file_parsing() {
         assert_eq!(
             parse_connection("\u{feff}{\"version\":1,\"port\":8787,\"token\":\"ab\",\"pid\":4}"),
@@ -1001,6 +1151,9 @@ mod tests {
             .env("COLLAB_PORT", port.to_string())
             .env("COLLAB_DATA_DIR", &data)
             .env("COLLAB_WORKSPACE", "")
+            // Never read the real user's widget settings/usage: missing files mean Claude+Gemini.
+            .env("COLLAB_APP_SETTINGS", data.join("app-settings.json"))
+            .env("COLLAB_USAGE_CACHE", data.join("usage-cache.json"))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -1066,6 +1219,7 @@ mod tests {
         ));
         // The state reflects the changes.
         let state = fetch_state(&connection, timeout).expect("state");
+        assert_eq!(state.engine_build, bundled_engine_build());
         assert_eq!(state.settings.mode, "gemini");
         assert!(state.workspace.ok);
         assert_eq!(state.agent("claude").unwrap().model, "claude-haiku-5-5");

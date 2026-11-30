@@ -24,6 +24,8 @@ const MODELS_TIMEOUT: Duration = Duration::from_secs(40);
 const START_GRACE: Duration = Duration::from_secs(12);
 const NOTICE_FOR: Duration = Duration::from_secs(6);
 const REPLY_PREVIEW_CHARS: usize = 600;
+const FILE_CHIP_MAX_CHARS: usize = 48;
+const FILE_CHIP_COLLAPSED_LIMIT: usize = 6;
 const POPOVER_WIDTH: f32 = 344.0;
 
 fn claude_color() -> egui::Color32 {
@@ -32,20 +34,117 @@ fn claude_color() -> egui::Color32 {
 fn gemini_color() -> egui::Color32 {
     egui::Color32::from_rgb(106, 156, 247)
 }
+/// Every agent the collaboration page knows, in the widget's provider order.
+/// The ids match `AGENT_DEFS` in `collab-engine/server.js`.
+const KNOWN_AGENTS: [&str; 7] = [
+    "claude", "codex", "gemini", "opencode", "cursor", "grok", "copilot",
+];
+/// Agents the engine can actually run when it does not say otherwise.
+const RUNNABLE_BY_DEFAULT: [&str; 2] = ["claude", "gemini"];
+
 fn agent_color(id: &str) -> egui::Color32 {
-    if id == "claude" {
-        claude_color()
-    } else if id == "gemini" {
-        gemini_color()
-    } else {
-        muted()
+    match id {
+        "claude" => claude_color(),
+        "gemini" => gemini_color(),
+        "codex" => egui::Color32::from_rgb(116, 199, 160),
+        "opencode" => egui::Color32::from_rgb(196, 160, 245),
+        "cursor" => egui::Color32::from_rgb(214, 218, 226),
+        "grok" => egui::Color32::from_rgb(240, 196, 92),
+        "copilot" => egui::Color32::from_rgb(94, 200, 220),
+        _ => muted(),
     }
 }
 fn agent_name(id: &str) -> &'static str {
     match id {
         "claude" => "Claude",
         "gemini" => "Gemini",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        "cursor" => "Cursor",
+        "grok" => "Grok",
+        "copilot" => "Copilot",
         _ => "?",
+    }
+}
+
+/// Collaboration agent ids for the providers switched on in Settings, so a
+/// provider turned on there shows up on both tabs without a restart.
+fn collab_agent_ids(settings: &crate::app_settings::SettingsFile) -> Vec<String> {
+    use crate::providers::ProviderId;
+    let ids: Vec<String> = ProviderId::ALL
+        .into_iter()
+        .filter_map(|provider| {
+            let (id, enabled) = match provider {
+                ProviderId::Claude => ("claude", settings.provider_enabled(provider)),
+                // Collaboration runs the Gemini pool of Antigravity only.
+                ProviderId::Antigravity => ("gemini", settings.antigravity_gemini_enabled()),
+                ProviderId::Codex => ("codex", settings.provider_enabled(provider)),
+                ProviderId::OpenCode => ("opencode", settings.provider_enabled(provider)),
+                ProviderId::Cursor => ("cursor", settings.provider_enabled(provider)),
+                ProviderId::Grok => ("grok", settings.provider_enabled(provider)),
+                ProviderId::Copilot => ("copilot", settings.provider_enabled(provider)),
+            };
+            enabled.then(|| id.to_owned())
+        })
+        .collect();
+    if ids.is_empty() {
+        RUNNABLE_BY_DEFAULT
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect()
+    } else {
+        ids
+    }
+}
+
+/// Whether the engine can run this agent. Engines that predate the
+/// `supported` flag only know Claude and Gemini.
+fn agent_runnable(state: &EngineState, id: &str) -> bool {
+    state
+        .agent(id)
+        .map_or(RUNNABLE_BY_DEFAULT.contains(&id), |agent| agent.supported)
+}
+
+/// Agents shown on the page: those switched on in Settings, in that order.
+/// Before the first render (`view.agents` empty) the engine's own list is used.
+fn shown_agents(view: &CollabView, state: &EngineState) -> Vec<String> {
+    if !view.agents.is_empty() {
+        return view.agents.clone();
+    }
+    let from_engine: Vec<String> = state
+        .agents
+        .iter()
+        .filter(|agent| KNOWN_AGENTS.contains(&agent.id.as_str()))
+        .map(|agent| agent.id.clone())
+        .collect();
+    if from_engine.is_empty() {
+        RUNNABLE_BY_DEFAULT
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect()
+    } else {
+        from_engine
+    }
+}
+
+fn runnable_agents(view: &CollabView, state: &EngineState) -> Vec<String> {
+    shown_agents(view, state)
+        .into_iter()
+        .filter(|id| agent_runnable(state, id))
+        .collect()
+}
+
+/// Keep the solo target and pinned worker valid for the current agent list.
+fn sync_agent_picks(view: &mut CollabView, state: &EngineState) {
+    let shown = shown_agents(view, state);
+    let runnable = runnable_agents(view, state);
+    if !shown.contains(&view.solo_target) {
+        if let Some(first) = runnable.first().or_else(|| shown.first()) {
+            view.solo_target = first.clone();
+        }
+    }
+    if view.worker_pick != "auto" && !runnable.contains(&view.worker_pick) {
+        view.worker_pick = "auto".into();
     }
 }
 fn card_fill() -> egui::Color32 {
@@ -92,17 +191,22 @@ pub(super) struct CollabView {
     acting: Arc<AtomicBool>,
     starting_since: Option<Instant>,
     cancel_starting: Arc<AtomicBool>,
+    auto_restart_tried: bool,
     draft: String,
     confirm_stop: bool,
     popover_open: bool,
     past_open: bool,
+    /// 같은 프레임의 다중 패스에서 토글이 두 번 실행되어 상쇄되는 것을 막기 위한 마지막 클릭 시각.
+    last_past_toggle_time: Option<f64>,
     last_workspace: String,
     dismissed_gitignore: HashSet<String>,
     composer_height: f32,
     ime_composing: bool,
     solo: bool,
     solo_target: String,
-    worker_pick: &'static str,
+    worker_pick: String,
+    /// Agent ids switched on in Settings, refreshed every frame.
+    agents: Vec<String>,
 }
 
 impl CollabView {
@@ -119,17 +223,20 @@ impl CollabView {
             acting: Arc::new(AtomicBool::new(false)),
             starting_since: None,
             cancel_starting: Arc::new(AtomicBool::new(false)),
+            auto_restart_tried: false,
             draft: String::new(),
             confirm_stop: false,
             popover_open: false,
             past_open: false,
+            last_past_toggle_time: None,
             last_workspace: String::new(),
             dismissed_gitignore: HashSet::new(),
             composer_height: 116.0,
             ime_composing: false,
             solo: false,
             solo_target: "claude".into(),
-            worker_pick: "auto",
+            worker_pick: "auto".into(),
+            agents: Vec::new(),
         }
     }
 
@@ -252,6 +359,23 @@ impl CollabView {
         if spawned.is_err() {
             self.acting.store(false, Ordering::Release);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_test_connected(&mut self, state: EngineState) {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) =
+            Some(CollabStatus::Connected(Box::new(state)));
+        // 테스트 실행 중 백그라운드 폴링이 주입한 상태를 덮어쓰지 않도록 막는다.
+        self.last_request = Some(Instant::now());
+        self.auto_restart_tried = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_past_open(&self) -> bool {
+        self.past_open
     }
 }
 
@@ -387,13 +511,20 @@ fn truncate_name(text: &str, max_chars: usize) -> String {
     cut
 }
 
+/// 긴 파일 경로는 앞부분을 `…`로 줄여 뒤쪽 파일 이름이 남게 한다.
+fn truncate_path_prefix(path: &str, max_chars: usize) -> String {
+    let count = path.chars().count();
+    if count <= max_chars {
+        return path.to_owned();
+    }
+    let keep = max_chars.saturating_sub(1);
+    let tail: String = path.chars().skip(count - keep).collect();
+    format!("…{tail}")
+}
+
 fn agent_remaining_percent(state: &EngineState, id: &str) -> Option<u32> {
     let agent = state.agent(id);
-    let usage = if id == "claude" {
-        &state.usage.claude
-    } else {
-        &state.usage.gemini
-    };
+    let usage = state.usage.get(id).unwrap_or_default();
     agent
         .and_then(|item| item.headroom)
         .or(usage.headroom)
@@ -405,10 +536,11 @@ fn agent_remaining_percent(state: &EngineState, id: &str) -> Option<u32> {
 /// saved `mode` setting never decides which tab a conversation belongs to.
 fn ask_body(view: &CollabView, prompt: String) -> serde_json::Value {
     if view.solo {
-        let target = if view.solo_target == "gemini" {
-            "gemini"
-        } else {
+        // The engine checks the target and explains when it cannot run it.
+        let target = if view.solo_target.is_empty() {
             "claude"
+        } else {
+            view.solo_target.as_str()
         };
         serde_json::json!({ "prompt": prompt, "target": target })
     } else if view.worker_pick == "auto" {
@@ -418,13 +550,13 @@ fn ask_body(view: &CollabView, prompt: String) -> serde_json::Value {
     }
 }
 
-/// Role hint for a worker the user pinned; `None` while the pick is automatic.
-fn worker_pick_hint(language: LanguageId, pick: &str) -> Option<String> {
-    let director = match pick {
-        "claude" => "gemini",
-        "gemini" => "claude",
-        _ => return None,
-    };
+/// Role hint for a worker the user pinned; `None` while the pick is automatic
+/// or no other runnable agent could direct.
+fn worker_pick_hint(language: LanguageId, pick: &str, runnable: &[String]) -> Option<String> {
+    if pick == "auto" || !runnable.iter().any(|id| id == pick) {
+        return None;
+    }
+    let director = runnable.iter().find(|id| id.as_str() != pick)?;
     Some(
         language
             .text("{worker} works, {director} directs")
@@ -994,7 +1126,9 @@ impl StudioApp {
     fn render_collab_page(&mut self, ui: &mut egui::Ui) {
         let language = self.language();
         let owner = self.owner;
+        let agents = collab_agent_ids(&self.settings);
         let view = &mut self.collab;
+        view.agents = agents;
         view.refresh(ui.ctx());
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let status = view.snapshot();
@@ -1028,6 +1162,44 @@ impl StudioApp {
             Some(CollabStatus::Connected(state)) => {
                 collab_connected(ui, language, owner, view, &state, notice.as_ref());
             }
+        }
+    }
+}
+
+fn finish_start_engine(
+    language: LanguageId,
+    cancel_starting: &AtomicBool,
+    result: Result<(), StartError>,
+) -> Result<Option<String>, String> {
+    match result {
+        Ok(()) => Ok(None),
+        Err(StartError::NodeMissing) => {
+            cancel_starting.store(true, Ordering::Release);
+            match crate::collab::launch_node_installer() {
+                Ok(NodeInstallLaunch::Winget) => Ok(Some(
+                    language
+                        .text("Node.js was not found. Starting Node.js installation via WinGet… Once it finishes, try again.")
+                        .to_owned(),
+                )),
+                Ok(NodeInstallLaunch::Browser) => Ok(Some(
+                    language
+                        .text("Node.js is required. Opening nodejs.org so you can install it, then try again.")
+                        .to_owned(),
+                )),
+                Err(_) => Err(language
+                    .text("Node.js is required. Install it from nodejs.org and try again.")
+                    .to_owned()),
+            }
+        }
+        Err(StartError::NoFreePort) => {
+            cancel_starting.store(true, Ordering::Release);
+            Err(language
+                .text("Ports 8787 to 8799 are all in use.")
+                .to_owned())
+        }
+        Err(StartError::Failed(reason)) => {
+            cancel_starting.store(true, Ordering::Release);
+            Err(reason)
         }
     }
 }
@@ -1068,34 +1240,12 @@ fn collab_off(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView) {
         view.starting_since = Some(Instant::now());
         let language_for_job = language;
         let cancel_starting = Arc::clone(&view.cancel_starting);
-        view.act(ui.ctx(), move || match crate::collab::start_engine() {
-            Ok(()) => Ok(None),
-            Err(StartError::NodeMissing) => {
-                cancel_starting.store(true, Ordering::Release);
-                match crate::collab::launch_node_installer() {
-                    Ok(NodeInstallLaunch::Winget) => Ok(Some(
-                        language_for_job
-                            .text("Node.js was not found. Starting Node.js installation via WinGet… Once it finishes, try again.")
-                            .to_owned(),
-                    )),
-                    Ok(NodeInstallLaunch::Browser) => Ok(Some(
-                        language_for_job
-                            .text("Node.js is required. Opening nodejs.org so you can install it, then try again.")
-                            .to_owned(),
-                    )),
-                    Err(_) => Err(language_for_job
-                        .text("Node.js is required. Install it from nodejs.org and try again.")
-                        .to_owned()),
-                }
-            }
-            Err(StartError::NoFreePort) => {
-                cancel_starting.store(true, Ordering::Release);
-                Err(language_for_job.text("Ports 8787 to 8799 are all in use.").to_owned())
-            }
-            Err(StartError::Failed(reason)) => {
-                cancel_starting.store(true, Ordering::Release);
-                Err(reason)
-            }
+        view.act(ui.ctx(), move || {
+            finish_start_engine(
+                language_for_job,
+                &cancel_starting,
+                crate::collab::start_engine(),
+            )
         });
     }
 }
@@ -1111,6 +1261,26 @@ fn collab_connected(
     if state.running.is_none() {
         view.confirm_stop = false;
     }
+    sync_agent_picks(view, state);
+
+    let outdated_engine = state.engine_build != crate::collab::bundled_engine_build();
+    let busy = state.running.is_some() || !state.queue.is_empty();
+    if outdated_engine && !busy && !view.auto_restart_tried && !view.is_acting() {
+        view.auto_restart_tried = true;
+        view.cancel_starting.store(false, Ordering::Release);
+        view.starting_since = Some(Instant::now());
+        let cancel_starting = Arc::clone(&view.cancel_starting);
+        view.act(ui.ctx(), move || {
+            crate::collab::post("/api/shutdown", &serde_json::json!({}), CONTROL_TIMEOUT).map_err(
+                |error| {
+                    cancel_starting.store(true, Ordering::Release);
+                    control_error(language, error)
+                },
+            )?;
+            std::thread::sleep(Duration::from_millis(250));
+            finish_start_engine(language, &cancel_starting, crate::collab::start_engine())
+        });
+    }
 
     // (1) Thin top header bar
     let (header_rect, pills_rect, pill_clicked) = collab_header(ui, language, owner, view, state);
@@ -1120,6 +1290,16 @@ fn collab_connected(
 
     if let Some(notice) = notice {
         show_notice_banner(ui, notice);
+    }
+    if outdated_engine && busy {
+        let banner = Notice {
+            text: language
+                .text("The collaboration center is an older version. It restarts when the current work finishes.")
+                .to_owned(),
+            error: false,
+            at: Instant::now(),
+        };
+        show_notice_banner(ui, &banner);
     }
 
     if !state.workspace.ok {
@@ -1185,7 +1365,7 @@ fn filter_state_for_tab(state: &EngineState, solo: bool) -> EngineState {
         .filter_map(|(thread_id, jobs)| {
             let first = jobs.first()?;
             let matches = if solo {
-                matches!(first.target.as_str(), "claude" | "gemini")
+                !first.target.is_empty() && first.target != "auto"
             } else {
                 first.target == "auto"
             };
@@ -1501,9 +1681,11 @@ fn collab_header(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let tooltip = language.text("View AI status, usage, and models");
-                    for id in ["gemini", "claude"] {
-                        let has_problem =
-                            state.agent(id).is_some_and(|agent| !agent.problem.is_empty());
+                    for id in shown_agents(view, state).iter().rev() {
+                        let id = id.as_str();
+                        // "Not supported yet" is not a fault, so it keeps the agent's colour.
+                        let has_problem = agent_runnable(state, id)
+                            && state.agent(id).is_some_and(|agent| !agent.problem.is_empty());
                         let color = if has_problem { danger() } else { agent_color(id) };
                         let pct = agent_remaining_percent(state, id);
                         let resp = usage_pill(ui, id, color, pct, view.popover_open, tooltip);
@@ -1621,13 +1803,19 @@ fn collab_popover(
                     });
 
                     // Per-agent mini cards
-                    for id in ["claude", "gemini"] {
-                        let agent = state.agent(id).cloned().unwrap_or_default();
-                        let usage = if id == "claude" {
-                            &state.usage.claude
-                        } else {
-                            &state.usage.gemini
-                        };
+                    for id in shown_agents(view, state) {
+                        let id = id.as_str();
+                        let runnable = agent_runnable(state, id);
+                        let agent =
+                            state
+                                .agent(id)
+                                .cloned()
+                                .unwrap_or_else(|| crate::collab::Agent {
+                                    id: id.to_owned(),
+                                    supported: runnable,
+                                    ..Default::default()
+                                });
+                        let usage = state.usage.get(id).unwrap_or_default();
                         let color = agent_color(id);
                         card(
                             ui,
@@ -1652,7 +1840,14 @@ fn collab_popover(
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
-                                            if !agent.problem.is_empty() {
+                                            if !runnable {
+                                                let note = if agent.problem.is_empty() {
+                                                    "—"
+                                                } else {
+                                                    agent.problem.as_str()
+                                                };
+                                                chip(ui, note, muted());
+                                            } else if !agent.problem.is_empty() {
                                                 if agent.bin
                                                     && text_button(ui, language.text("Check again"))
                                                     && !view.is_acting()
@@ -1708,14 +1903,16 @@ fn collab_popover(
                                     strong_text(),
                                 );
 
-                                if collab_model_picker(
-                                    ui,
-                                    language,
-                                    view,
-                                    models.as_ref(),
-                                    id,
-                                    &agent.model,
-                                ) {
+                                if runnable
+                                    && collab_model_picker(
+                                        ui,
+                                        language,
+                                        view,
+                                        models.as_ref(),
+                                        id,
+                                        &agent.model,
+                                    )
+                                {
                                     any_combo_open = true;
                                 }
                             },
@@ -1779,11 +1976,7 @@ fn collab_model_picker(
     let default_name = language.text("Default (Claude Code setting)");
     let options: Vec<(String, String)> = match models {
         Some(list) => {
-            let source = if id == "claude" {
-                &list.claude
-            } else {
-                &list.gemini
-            };
+            let source = list.get(id);
             let mut options: Vec<(String, String)> = source
                 .iter()
                 .map(|model| {
@@ -2055,25 +2248,37 @@ fn collab_conversation(
                                                     )
                                                 };
                                                 let toggle_label = strip_triangle_suffix(raw_label);
-                                                if trailing_icon_button(
-                                                    ui,
-                                                    toggle_label,
-                                                    icon,
-                                                    TrailingIconButton {
-                                                        font_size: 12.0,
-                                                        strong: false,
-                                                        text_color: strong_text(),
-                                                        fill: bubble_fill(),
-                                                        hover_fill: control_fill(),
-                                                        border: border_strong(),
-                                                        hover_border: border_strong(),
-                                                        height: 26.0,
-                                                    },
-                                                    has_past_threads,
-                                                )
-                                                .clicked()
-                                                {
-                                                    view.past_open = !view.past_open;
+                                                let toggle_clicked = ui
+                                                    .push_id("past-history-toggle", |ui| {
+                                                        trailing_icon_button(
+                                                            ui,
+                                                            toggle_label,
+                                                            icon,
+                                                            TrailingIconButton {
+                                                                font_size: 12.0,
+                                                                strong: false,
+                                                                text_color: strong_text(),
+                                                                fill: bubble_fill(),
+                                                                hover_fill: control_fill(),
+                                                                border: border_strong(),
+                                                                hover_border: border_strong(),
+                                                                height: 26.0,
+                                                            },
+                                                            has_past_threads,
+                                                        )
+                                                        .clicked()
+                                                    })
+                                                    .inner;
+                                                if toggle_clicked {
+                                                    let clicked_at =
+                                                        ui.ctx().input(|input| input.time);
+                                                    if view.last_past_toggle_time
+                                                        != Some(clicked_at)
+                                                    {
+                                                        view.last_past_toggle_time =
+                                                            Some(clicked_at);
+                                                        view.past_open = !view.past_open;
+                                                    }
                                                 }
                                             },
                                         );
@@ -2112,11 +2317,22 @@ fn collab_conversation(
         });
 }
 
-fn target_label(language: LanguageId, target: &str) -> &'static str {
+fn target_label(language: LanguageId, target: &str) -> String {
     match target {
-        "claude" => language.text("Claude only"),
-        "gemini" => language.text("Gemini only"),
-        _ => language.text("Auto"),
+        "claude" => language.text("Claude only").to_owned(),
+        "gemini" => language.text("Gemini only").to_owned(),
+        "" | "auto" => language.text("Auto").to_owned(),
+        other => language
+            .text("{agent} only")
+            .replace("{agent}", agent_name(other)),
+    }
+}
+
+fn prompt_meta_mode(language: LanguageId, target: &str, worker: &str) -> String {
+    match worker {
+        "claude" => language.text("Claude works").to_owned(),
+        "gemini" => language.text("Gemini works").to_owned(),
+        _ => target_label(language, target),
     }
 }
 
@@ -2136,7 +2352,15 @@ fn collab_thread(
     if let Some(root) = root {
         let prompt = root.prompt.trim();
         if !prompt.is_empty() {
-            user_prompt_bubble(ui, language, prompt, root.at, &root.target, now);
+            user_prompt_bubble(
+                ui,
+                language,
+                prompt,
+                root.at,
+                &root.target,
+                &root.worker,
+                now,
+            );
         }
     }
     ui.vertical(|ui| {
@@ -2168,6 +2392,7 @@ fn user_prompt_bubble(
     prompt: &str,
     at: f64,
     target: &str,
+    worker: &str,
     now: f64,
 ) -> egui::Rect {
     let avail_w = ui.available_width().max(1.0);
@@ -2186,9 +2411,9 @@ fn user_prompt_bubble(
     let left_pad = (avail_w - bubble_w).max(0.0);
 
     let ago = ago_text(language, at, now);
-    let mode = target_label(language, target);
+    let mode = prompt_meta_mode(language, target, worker);
     let meta = if ago.is_empty() {
-        mode.to_owned()
+        mode
     } else {
         format!("{ago} · {mode}")
     };
@@ -2243,19 +2468,83 @@ fn user_prompt_bubble(
     bubble_rect
 }
 
-fn file_chip(ui: &mut egui::Ui, path: &str) {
-    egui::Frame::new()
-        .fill(egui::Color32::from_rgb(31, 34, 40))
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(50, 55, 66)))
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(8, 3))
-        .show(ui, |ui| {
-            ui.label(
-                egui::RichText::new(path)
-                    .font(egui::FontId::monospace(11.0))
-                    .color(egui::Color32::from_rgb(207, 212, 220)),
-            );
-        });
+fn file_chip(
+    ui: &mut egui::Ui,
+    text: &str,
+    tooltip: Option<&str>,
+    clickable: bool,
+) -> egui::Response {
+    let font = egui::FontId::monospace(11.0);
+    let text_color = egui::Color32::from_rgb(207, 212, 220);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, text_color);
+    let pad_x = 8.0;
+    let pad_y = 3.0;
+    let size = egui::vec2(
+        (galley.size().x + pad_x * 2.0).ceil(),
+        (galley.size().y + pad_y * 2.0).ceil(),
+    );
+    let sense = if clickable {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let response = if clickable {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    ui.painter().rect(
+        rect,
+        egui::CornerRadius::same(6),
+        egui::Color32::from_rgb(31, 34, 40),
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(50, 55, 66)),
+        egui::StrokeKind::Inside,
+    );
+    let text_pos = egui::pos2(rect.left() + pad_x, rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(text_pos, galley, text_color);
+    if let Some(tip) = tooltip {
+        response.on_hover_text(tip)
+    } else {
+        response
+    }
+}
+
+/// 변경된 파일 칩 목록을 줄바꿈해 그린다. 접힌 상태에서는 처음 6개와 `+{count} more` 칩만 표시한다.
+fn file_chips_row(
+    ui: &mut egui::Ui,
+    language: LanguageId,
+    files: &[String],
+    expanded: bool,
+) -> (egui::Rect, bool) {
+    let mut more_clicked = false;
+    let response = ui
+        .horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 5.0);
+            let show_count = if expanded || files.len() <= FILE_CHIP_COLLAPSED_LIMIT {
+                files.len()
+            } else {
+                FILE_CHIP_COLLAPSED_LIMIT
+            };
+            for file in &files[..show_count] {
+                let short = truncate_path_prefix(file, FILE_CHIP_MAX_CHARS);
+                let tooltip = (short != *file).then_some(file.as_str());
+                file_chip(ui, &short, tooltip, false);
+            }
+            if files.len() > show_count {
+                let remaining = files.len() - show_count;
+                let label = language
+                    .text("+{count} more")
+                    .replace("{count}", &remaining.to_string());
+                if file_chip(ui, &label, None, true).clicked() {
+                    more_clicked = true;
+                }
+            }
+        })
+        .response;
+    (response.rect, more_clicked)
 }
 
 fn collab_step_card(
@@ -2269,7 +2558,7 @@ fn collab_step_card(
     let is_live = job.status == "running";
     let (who_name, who_color) = if !job.agent.is_empty() {
         (agent_name(&job.agent), agent_color(&job.agent))
-    } else if matches!(job.target.as_str(), "claude" | "gemini") {
+    } else if !job.target.is_empty() && job.target != "auto" {
         (agent_name(&job.target), agent_color(&job.target))
     } else {
         (language.text("Auto"), muted())
@@ -2417,12 +2706,11 @@ fn collab_step_card(
         // Changed files chips
         if !job.files.is_empty() {
             ui.add_space(2.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(6.0, 5.0);
-                for file in &job.files {
-                    file_chip(ui, file);
-                }
-            });
+            let open = expanded.contains(&job.id);
+            let (_, more_clicked) = file_chips_row(ui, language, &job.files, open);
+            if more_clicked {
+                expanded.insert(job.id.clone());
+            }
         }
     });
 }
@@ -2554,38 +2842,71 @@ fn collab_composer(
                     // Bottom bar: solo AI selector or collaboration role hint on left; Send button on right
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 10.0;
+                        // Set when the chosen AI cannot run yet: Send stays off and says why.
+                        let mut blocked = false;
                         if view.solo {
-                            let options = [("claude", "Claude"), ("gemini", "Gemini")];
-                            let selected = if view.solo_target == "gemini" {
-                                "gemini"
-                            } else {
-                                "claude"
-                            };
+                            let shown = shown_agents(view, state);
+                            let options: Vec<(&str, &str)> = shown
+                                .iter()
+                                .map(|id| (id.as_str(), agent_name(id)))
+                                .collect();
                             if let Some(target) =
-                                segmented(ui, &options, selected, !view.is_acting())
+                                segmented(ui, &options, &view.solo_target, !view.is_acting())
                             {
                                 view.solo_target = target.to_owned();
                             }
-                        } else {
-                            let options = [
-                                ("auto", language.text("Auto")),
-                                ("claude", language.text("Claude works")),
-                                ("gemini", language.text("Gemini works")),
-                            ];
-                            if let Some(pick) =
-                                segmented(ui, &options, view.worker_pick, !view.is_acting())
-                            {
-                                view.worker_pick = pick;
+                            if !agent_runnable(state, &view.solo_target) {
+                                blocked = true;
+                                let reason = state
+                                    .agent(&view.solo_target)
+                                    .map(|agent| agent.problem.as_str())
+                                    .filter(|problem| !problem.is_empty())
+                                    .unwrap_or("—");
+                                ui.label(egui::RichText::new(reason).size(11.5).color(muted()));
                             }
-                            if let Some(hint) = worker_pick_hint(language, view.worker_pick)
-                                .or_else(|| short_role_hint(language, state))
+                        } else {
+                            let runnable = runnable_agents(view, state);
+                            let labels: Vec<(String, String)> =
+                                std::iter::once(("auto".to_owned(), language.text("Auto").to_owned()))
+                                    .chain(runnable.iter().map(|id| {
+                                        (
+                                            id.clone(),
+                                            language
+                                                .text("{agent} works")
+                                                .replace("{agent}", agent_name(id)),
+                                        )
+                                    }))
+                                    .collect();
+                            let options: Vec<(&str, &str)> = labels
+                                .iter()
+                                .map(|(id, label)| (id.as_str(), label.as_str()))
+                                .collect();
+                            if let Some(pick) =
+                                segmented(ui, &options, &view.worker_pick, !view.is_acting())
+                            {
+                                view.worker_pick = pick.to_owned();
+                            }
+                            if runnable.is_empty() {
+                                // Only unsupported AIs (or none) are on: the engine would refuse.
+                                blocked = true;
+                                ui.label(
+                                    egui::RichText::new(
+                                        language.text("No AI that can run collaboration is on"),
+                                    )
+                                    .size(11.5)
+                                    .color(muted()),
+                                );
+                            } else if let Some(hint) =
+                                worker_pick_hint(language, &view.worker_pick, &runnable)
+                                    .or_else(|| short_role_hint(language, state))
                             {
                                 ui.label(egui::RichText::new(hint).size(11.5).color(muted()));
                             }
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let can_send = !view.draft.trim().is_empty() && !view.is_acting();
+                            let can_send =
+                                !view.draft.trim().is_empty() && !view.is_acting() && !blocked;
                             let label = if view.is_acting() {
                                 language.text("Sending…")
                             } else {
@@ -2783,21 +3104,102 @@ mod tests {
         assert_eq!(body["target"], "auto");
         assert!(body.get("worker").is_none());
 
-        view.worker_pick = "gemini";
+        view.worker_pick = "gemini".into();
         let body = ask_body(&view, "hi".into());
         assert_eq!(body["target"], "auto");
         assert_eq!(body["worker"], "gemini");
+        let pair = vec!["claude".to_owned(), "gemini".to_owned()];
         assert_eq!(
-            worker_pick_hint(LanguageId::English, "gemini").as_deref(),
+            worker_pick_hint(LanguageId::English, "gemini", &pair).as_deref(),
             Some("Gemini works, Claude directs")
         );
-        assert_eq!(worker_pick_hint(LanguageId::English, "auto"), None);
+        assert_eq!(worker_pick_hint(LanguageId::English, "auto", &pair), None);
+        // No one left to direct, or a pick that cannot run: no hint.
+        let alone = vec!["claude".to_owned()];
+        assert_eq!(
+            worker_pick_hint(LanguageId::English, "claude", &alone),
+            None
+        );
+        assert_eq!(worker_pick_hint(LanguageId::English, "codex", &pair), None);
 
         view.solo = true;
         view.solo_target = "gemini".into();
         let body = ask_body(&view, "hi".into());
         assert_eq!(body["target"], "gemini");
         assert!(body.get("worker").is_none());
+
+        // A third AI switched on in Settings is sent as is; the engine decides.
+        view.solo_target = "codex".into();
+        let body = ask_body(&view, "hi".into());
+        assert_eq!(body["target"], "codex");
+        assert!(body.get("worker").is_none());
+    }
+
+    #[test]
+    fn agent_list_follows_settings_and_engine_support() {
+        use crate::app_settings::SettingsFile;
+        use crate::collab::Agent;
+        use crate::providers::ProviderId;
+
+        let mut settings = SettingsFile::default();
+        settings.set_provider_enabled(ProviderId::Claude, true);
+        settings.set_provider_enabled(ProviderId::Antigravity, true);
+        assert_eq!(collab_agent_ids(&settings), ["claude", "gemini"]);
+        settings.set_provider_enabled(ProviderId::Codex, true);
+        settings.set_provider_enabled(ProviderId::Cursor, true);
+        assert_eq!(
+            collab_agent_ids(&settings),
+            ["claude", "codex", "gemini", "cursor"]
+        );
+        settings.set_provider_enabled(ProviderId::Antigravity, false);
+        assert_eq!(collab_agent_ids(&settings), ["claude", "codex", "cursor"]);
+
+        let state = EngineState {
+            agents: vec![
+                Agent {
+                    id: "claude".into(),
+                    ..Agent::default()
+                },
+                Agent {
+                    id: "codex".into(),
+                    supported: false,
+                    problem: "협업 CLI 미지원".into(),
+                    ..Agent::default()
+                },
+            ],
+            ..EngineState::default()
+        };
+        assert!(agent_runnable(&state, "claude"));
+        assert!(!agent_runnable(&state, "codex"));
+        // Not reported by the engine: only Claude and Gemini are assumed runnable.
+        assert!(agent_runnable(&state, "gemini"));
+        assert!(!agent_runnable(&state, "cursor"));
+
+        let mut view = CollabView::new();
+        view.agents = vec!["codex".into(), "claude".into()];
+        assert_eq!(runnable_agents(&view, &state), ["claude"]);
+
+        // A pick that is no longer on the list falls back to something usable.
+        view.solo_target = "gemini".into();
+        view.worker_pick = "gemini".into();
+        sync_agent_picks(&mut view, &state);
+        assert_eq!(view.solo_target, "claude");
+        assert_eq!(view.worker_pick, "auto");
+        // An unsupported AI stays selectable on the solo tab (its status is shown).
+        view.solo_target = "codex".into();
+        sync_agent_picks(&mut view, &state);
+        assert_eq!(view.solo_target, "codex");
+
+        // Before Settings are known the engine's list is used.
+        view.agents.clear();
+        assert_eq!(shown_agents(&view, &state), ["claude", "codex"]);
+        assert_eq!(
+            shown_agents(&view, &EngineState::default()),
+            ["claude", "gemini"]
+        );
+        assert_eq!(target_label(LanguageId::English, "codex"), "Codex only");
+        assert_eq!(target_label(LanguageId::English, "claude"), "Claude only");
+        assert_eq!(target_label(LanguageId::English, "auto"), "Auto");
     }
 
     #[test]
@@ -2835,11 +3237,19 @@ mod tests {
                     }),
                     weekly: None,
                 },
+                extra: [(
+                    "codex".to_owned(),
+                    serde_json::json!({ "headroom": null, "session": { "used": 20.0, "resetsAt": 0 } }),
+                )]
+                .into_iter()
+                .collect(),
             },
             ..EngineState::default()
         };
         assert_eq!(agent_remaining_percent(&state, "claude"), Some(47));
         assert_eq!(agent_remaining_percent(&state, "gemini"), Some(65));
+        assert_eq!(agent_remaining_percent(&state, "codex"), Some(80));
+        assert_eq!(agent_remaining_percent(&state, "grok"), None);
         assert_eq!(
             agent_remaining_percent(&EngineState::default(), "gemini"),
             None
@@ -3074,6 +3484,7 @@ mod tests {
                 "Tell me the first heading line of README.md.",
                 1_700_000_000_000.0,
                 "gemini",
+                "",
                 1_700_000_001_000.0,
             );
 
@@ -3134,6 +3545,20 @@ mod tests {
                     at: 3.0,
                     ..Default::default()
                 },
+                Job {
+                    id: "4".into(),
+                    thread: "t-codex".into(),
+                    target: "codex".into(),
+                    at: 4.0,
+                    ..Default::default()
+                },
+                Job {
+                    id: "5".into(),
+                    thread: "t-legacy".into(),
+                    target: String::new(),
+                    at: 5.0,
+                    ..Default::default()
+                },
             ],
             ..EngineState::default()
         };
@@ -3141,8 +3566,240 @@ mod tests {
         assert_eq!(collab.jobs.len(), 2);
         assert!(collab.jobs.iter().all(|j| j.thread == "t-collab"));
 
+        // A third AI's single-AI thread belongs to the solo tab too.
         let solo = filter_state_for_tab(&state, true);
-        assert_eq!(solo.jobs.len(), 1);
+        assert_eq!(solo.jobs.len(), 2);
         assert_eq!(solo.jobs[0].thread, "t-solo");
+        assert_eq!(solo.jobs[1].thread, "t-codex");
+    }
+
+    #[test]
+    fn prompt_meta_mode_prefers_pinned_worker() {
+        assert_eq!(
+            prompt_meta_mode(LanguageId::English, "auto", "claude"),
+            "Claude works"
+        );
+        assert_eq!(
+            prompt_meta_mode(LanguageId::English, "auto", "gemini"),
+            "Gemini works"
+        );
+        assert_eq!(prompt_meta_mode(LanguageId::English, "auto", ""), "Auto");
+        assert_eq!(
+            prompt_meta_mode(LanguageId::English, "gemini", ""),
+            "Gemini only"
+        );
+    }
+
+    #[test]
+    fn file_chips_row_wraps_compactly_with_many_files() {
+        let long_path = "src/studio_app/very/deeply/nested/directory/structure/studio_collab.rs";
+        let truncated = truncate_path_prefix(long_path, FILE_CHIP_MAX_CHARS);
+        assert_eq!(truncated.chars().count(), FILE_CHIP_MAX_CHARS);
+        assert!(truncated.starts_with('…'));
+        assert!(truncated.ends_with("studio_collab.rs"));
+        assert_eq!(
+            truncate_path_prefix("src/collab.rs", FILE_CHIP_MAX_CHARS),
+            "src/collab.rs"
+        );
+
+        let files: Vec<String> = (1..=18)
+            .map(|i| {
+                if i == 1 {
+                    long_path.to_owned()
+                } else {
+                    format!("src/locales/l{i:02}.toml")
+                }
+            })
+            .collect();
+
+        let context = egui::Context::default();
+        crate::ui::theme::configure_style(&context, LanguageId::English);
+        let mut collapsed_rect = egui::Rect::NOTHING;
+        let mut expanded_rect = egui::Rect::NOTHING;
+
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(720.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            ui.set_width(560.0);
+            collapsed_rect = file_chips_row(ui, LanguageId::English, &files, false).0;
+            expanded_rect = file_chips_row(ui, LanguageId::English, &files, true).0;
+        });
+        output.textures_delta.clear();
+
+        // 7 chips (6 files + "+12 more") fit in at most 4 rows at 560px. Before the
+        // fix, chips pushed past the edge wrapped one character per line and the
+        // row grew to hundreds of pixels.
+        assert!(
+            collapsed_rect.height() > 12.0 && collapsed_rect.height() <= 110.0,
+            "접힌 칩 줄 높이가 4줄 이내여야 함: {}",
+            collapsed_rect.height()
+        );
+        assert!(
+            expanded_rect.height() > collapsed_rect.height() && expanded_rect.height() <= 280.0,
+            "펼친 칩 줄 높이가 비정상적으로 길어지지 않아야 함: {}",
+            expanded_rect.height()
+        );
+    }
+
+    #[test]
+    fn collab_conversation_toggles_past_history_on_click() {
+        use crate::collab::Workspace;
+
+        fn find_text_rect_in_shape(
+            shape: &egui::epaint::Shape,
+            needle: &str,
+        ) -> Option<egui::Rect> {
+            match shape {
+                egui::epaint::Shape::Text(text) if text.galley.job.text.contains(needle) => {
+                    Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+                }
+                egui::epaint::Shape::Vec(shapes) => shapes
+                    .iter()
+                    .find_map(|child| find_text_rect_in_shape(child, needle)),
+                _ => None,
+            }
+        }
+
+        fn find_text_rect(
+            shapes: &[egui::epaint::ClippedShape],
+            needle: &str,
+        ) -> Option<egui::Rect> {
+            shapes
+                .iter()
+                .find_map(|clipped| find_text_rect_in_shape(&clipped.shape, needle))
+        }
+
+        let context = egui::Context::default();
+        crate::ui::theme::configure_style(&context, LanguageId::English);
+        let mut view = CollabView::new();
+        let state = EngineState {
+            now: 1_700_000_000_000.0,
+            workspace: Workspace {
+                path: r"C:\work\demo".into(),
+                name: "demo".into(),
+                ok: true,
+            },
+            jobs: vec![
+                Job {
+                    id: "past-1".into(),
+                    thread: "past-1".into(),
+                    at: 1_699_999_000_000.0,
+                    ended: 1_699_999_010_000.0,
+                    prompt: "First past task".into(),
+                    from: "user".into(),
+                    target: "auto".into(),
+                    agent: "claude".into(),
+                    status: "done".into(),
+                    reply: "First reply".into(),
+                    past: true,
+                    ..Job::default()
+                },
+                Job {
+                    id: "past-2".into(),
+                    thread: "past-2".into(),
+                    at: 1_699_999_100_000.0,
+                    ended: 1_699_999_110_000.0,
+                    prompt: "Second past task".into(),
+                    from: "user".into(),
+                    target: "auto".into(),
+                    agent: "gemini".into(),
+                    status: "done".into(),
+                    reply: "Second reply".into(),
+                    past: true,
+                    ..Job::default()
+                },
+            ],
+            ..EngineState::default()
+        };
+
+        let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 500.0));
+        let run_frame = |view: &mut CollabView, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(screen_rect),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                collab_conversation(ui, LanguageId::English, view, &state);
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+
+        // 초기 프레임: 접힌 상태에서 "Show past history" 버튼 위치를 찾는다.
+        let shapes = run_frame(&mut view, Vec::new());
+        assert!(!view.past_open);
+        let show_rect = find_text_rect(&shapes, "Show past history")
+            .expect("Show past history 버튼이 그려져야 함");
+        let show_center = show_rect.center();
+
+        // 누름 -> 뗌 후 펼쳐져야 한다.
+        run_frame(
+            &mut view,
+            vec![
+                egui::Event::PointerMoved(show_center),
+                egui::Event::PointerButton {
+                    pos: show_center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        run_frame(
+            &mut view,
+            vec![
+                egui::Event::PointerMoved(show_center),
+                egui::Event::PointerButton {
+                    pos: show_center,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(view.past_open, "클릭 후 지난 기록이 펼쳐져야 함");
+
+        // 펼친 뒤 라벨이 "Hide past history"로 바뀌고 지난 작업이 보인다.
+        let shapes = run_frame(&mut view, vec![egui::Event::PointerMoved(show_center)]);
+        let hide_rect = find_text_rect(&shapes, "Hide past history")
+            .expect("펼친 뒤 Hide past history 버튼이 그려져야 함");
+        assert!(
+            find_text_rect(&shapes, "First past task").is_some(),
+            "펼친 뒤 지난 작업 프롬프트가 그려져야 함"
+        );
+
+        // 다시 클릭하면 접혀야 한다.
+        let hide_center = hide_rect.center();
+        run_frame(
+            &mut view,
+            vec![
+                egui::Event::PointerMoved(hide_center),
+                egui::Event::PointerButton {
+                    pos: hide_center,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        run_frame(
+            &mut view,
+            vec![
+                egui::Event::PointerMoved(hide_center),
+                egui::Event::PointerButton {
+                    pos: hide_center,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(!view.past_open, "다시 클릭하면 지난 기록이 접혀야 함");
     }
 }

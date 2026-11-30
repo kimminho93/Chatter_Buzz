@@ -46,7 +46,8 @@ var FILES = {
   settings: path.join(DATA_DIR, 'settings.json'),
   jobs: path.join(DATA_DIR, 'jobs.jsonl'),
   ledger: path.join(DATA_DIR, 'ledger.jsonl'),
-  usage: path.join(APP_DIR, 'usage-cache.json')
+  usage: process.env.COLLAB_USAGE_CACHE || path.join(APP_DIR, 'usage-cache.json'),
+  appSettings: process.env.COLLAB_APP_SETTINGS || path.join(APP_DIR, 'settings.json')   // 위젯 설정(어떤 AI를 켰는지)
 };
 var BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
 
@@ -77,6 +78,61 @@ function short(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s
 function clip(s, max) { s = String(s || '').trim(); return max && s.length > max ? s.slice(0, max) + '\n…' : s; }
 function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
+function fnv1a(input) {
+  var buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
+  var h = 0x811c9dc5;
+  for (var i = 0; i < buf.length; i++) {
+    h ^= buf[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+var ENGINE_BUILD = fnv1a(fs.readFileSync(__filename));
+
+/* ---------------- 에이전트 목록 (위젯 설정과 연동) ---------------- */
+/* settingKey: 위젯 settings.json의 표시 여부, usageKey: usage-cache.json의 data 키.
+   canRun: 이 센터가 CLI로 실제 일을 시킬 수 있는지(현재는 Claude Code CLI와 안티그래비티 agy만). */
+/* 순서는 위젯의 ProviderId::ALL과 같다(Claude, Codex, Antigravity, …) */
+var AGENT_DEFS = [
+  { id: 'claude', name: 'Claude', settingKey: 'show_claude_code', usageKey: 'claude_code', canRun: true },
+  { id: 'codex', name: 'Codex', settingKey: 'show_codex', usageKey: 'codex', canRun: false },
+  { id: 'gemini', name: 'Gemini', settingKey: 'show_antigravity_gemini', fallbackKey: 'show_antigravity', usageKey: 'antigravity_gemini', canRun: true },
+  { id: 'opencode', name: 'OpenCode', settingKey: 'show_opencode', usageKey: 'opencode', canRun: false },
+  { id: 'cursor', name: 'Cursor', settingKey: 'show_cursor', usageKey: 'cursor', canRun: false },
+  { id: 'grok', name: 'Grok', settingKey: 'show_grok', usageKey: 'grok', canRun: false },
+  { id: 'copilot', name: 'Copilot', settingKey: 'show_copilot', usageKey: 'copilot', canRun: false }
+];
+var DEF = {};
+AGENT_DEFS.forEach(function (d) { DEF[d.id] = d; });
+var UNSUPPORTED = '협업 CLI 미지원';
+var DEFAULT_ENABLED = ['claude', 'gemini'];
+function enabledFrom(app) {
+  if (!app || typeof app !== 'object') return DEFAULT_ENABLED.slice();
+  var ids = AGENT_DEFS.filter(function (d) {
+    var v = app[d.settingKey];
+    if (typeof v !== 'boolean' && d.fallbackKey) v = app[d.fallbackKey];
+    if (typeof v !== 'boolean') v = d.id === 'claude';   // 위젯 기본값: Claude만 켜짐
+    return v;
+  }).map(function (d) { return d.id; });
+  return ids.length ? ids : DEFAULT_ENABLED.slice();
+}
+var enabledCache = { at: 0, ids: null };
+/* 위젯에서 켠 AI 목록. 1초마다 상태를 물어 오므로 파일은 최대 1초에 한 번만 읽는다 */
+function enabledAgents() {
+  if (enabledCache.ids && Date.now() - enabledCache.at < 1000) return enabledCache.ids;
+  enabledCache = { at: Date.now(), ids: enabledFrom(readJson(FILES.appSettings)) };
+  return enabledCache.ids;
+}
+function isEnabled(a) { return enabledAgents().indexOf(a) >= 0; }
+function canRun(a) { return !!(DEF[a] && DEF[a].canRun); }
+function unsupportedMessage(a) { return (DEF[a] ? DEF[a].name : a) + '은(는) 아직 협업/단일 실행을 지원하지 않아요'; }
+/* 요청의 대상(단일 사용)·작업자(협업) 검사. 문제가 없으면 '' */
+function agentRequestError(a, field) {
+  if (!DEF[a]) return field + '는 ' + ['auto'].concat(AGENT_DEFS.map(function (d) { return d.id; })).join(', ') + ' 중 하나여야 해요';
+  if (!canRun(a)) return unsupportedMessage(a);
+  if (!isEnabled(a)) return DEF[a].name + '이(가) 위젯 설정에서 꺼져 있어요';
+  return '';
+}
 
 /* ---------------- 설정 ---------------- */
 var MODES = ['auto', 'claude', 'gemini'];
@@ -107,6 +163,7 @@ function validateSettings(b) {
   if (!b || typeof b !== 'object') return { error: '설정 형식이 잘못됐어요' };
   var next = JSON.parse(JSON.stringify(cur));
   if (b.mode !== undefined) {
+    if (DEF[b.mode] && !canRun(b.mode)) return { error: unsupportedMessage(b.mode) };
     if (MODES.indexOf(b.mode) < 0) return { error: 'mode는 auto, claude, gemini 중 하나여야 해요' };
     next.mode = b.mode;
   }
@@ -158,14 +215,21 @@ function findAgy() {
   var c = path.join(os.homedir(), '.gemini', 'bin', process.platform === 'win32' ? 'agy.exe' : 'agy');
   return fs.existsSync(c) ? c : '';
 }
-var BIN = { claude: findClaude(), gemini: findAgy() };
-var NAME = { claude: 'Claude', gemini: 'Gemini' };
-var OTHER = { claude: 'gemini', gemini: 'claude' };
-var agentState = { claude: { problem: BIN.claude ? '' : '실행 파일 없음', problemAt: 0, lastSession: '' }, gemini: { problem: BIN.gemini ? '' : '실행 파일 없음', problemAt: 0, lastSession: '' } };
+/* 실행기가 있는 에이전트만 실행 파일을 찾는다. 나머지는 '' (상태·사용량만 보여 준다) */
+var FINDERS = { claude: findClaude, gemini: findAgy };
+var BIN = {}, NAME = {}, agentState = {};
+AGENT_DEFS.forEach(function (d) {
+  BIN[d.id] = d.canRun && FINDERS[d.id] ? FINDERS[d.id]() : '';
+  NAME[d.id] = d.name;
+  agentState[d.id] = { problem: !d.canRun ? UNSUPPORTED : BIN[d.id] ? '' : '실행 파일 없음', problemAt: 0, lastSession: '' };
+});
+var OTHER = { claude: 'gemini', gemini: 'claude' };   // 협업(지시자·작업자) 짝은 실행 가능한 둘끼리만 만든다
+function baseProblem(a) { return !canRun(a) ? UNSUPPORTED : BIN[a] ? '' : '실행 파일 없음'; }
 var PROBLEM_TTL = 10 * 60 * 1000;   // 로그인·한도 문제는 10분 뒤 다시 시도해 본다(그사이 로그인했을 수 있으므로)
-function setProblem(a, p) { agentState[a].problem = p; agentState[a].problemAt = p ? Date.now() : 0; }
+function setProblem(a, p) { if (!agentState[a]) return; agentState[a].problem = p; agentState[a].problemAt = p ? Date.now() : 0; }
 function problemOf(a) {
   var st = agentState[a];
+  if (!st) return UNSUPPORTED;
   if (st.problem && st.problemAt && Date.now() - st.problemAt > PROBLEM_TTL) setProblem(a, '');
   return st.problem;
 }
@@ -206,11 +270,10 @@ function widgetUsage() {
   var c = readJson(FILES.usage);
   var at = c && c.updated_unix ? c.updated_unix * 1000 : 0;
   var d = (c && c.data) || {};
-  var src = { claude: d.claude_code, gemini: d.antigravity_gemini };
   var out = { at: at, fresh: !!at && Date.now() - at < USAGE_FRESH_MS };
-  ['claude', 'gemini'].forEach(function (a) {
-    var u = src[a];
-    out[a] = { headroom: headroomOf(u), session: windowOf(u && u.session), weekly: windowOf(u && u.weekly) };
+  AGENT_DEFS.forEach(function (def) {
+    var u = d[def.usageKey];
+    out[def.id] = { headroom: headroomOf(u), session: windowOf(u && u.session), weekly: windowOf(u && u.weekly) };
   });
   return out;
 }
@@ -219,7 +282,8 @@ function widgetUsage() {
 /* 비교 기준(weighted): 입력 + 출력 + 캐시 생성 + 캐시 읽기×0.1 — Claude Code는 매번 긴 기본 지시문을 캐시에서 읽으므로 그대로 더하면 불공평하다 */
 function weighted(u) { return Math.round((u.input || 0) + (u.output || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) * 0.1); }
 function todayUsage() {
-  var today = dayKey(Date.now()), sum = { claude: { tokens: 0, runs: 0, cost: 0 }, gemini: { tokens: 0, runs: 0, cost: 0 } };
+  var today = dayKey(Date.now()), sum = {};
+  AGENT_DEFS.forEach(function (d) { sum[d.id] = { tokens: 0, runs: 0, cost: 0 }; });
   var files = [FILES.ledger];
   // 작업 폴더에 tools/gemini.sh 같은 스크립트가 쌓는 장부가 있으면 함께 센다
   var ws = workspaceOf();
@@ -249,7 +313,8 @@ function sameWorkspace(a, b) {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
-function available(agent) { return !!BIN[agent] && !problemOf(agent); }
+/* 실행기가 있고, 위젯 설정에서 켜져 있고, 지금 문제(로그인·한도)가 없는 에이전트만 자동 배정에 쓴다 */
+function available(agent) { return canRun(agent) && isEnabled(agent) && !!BIN[agent] && !problemOf(agent); }
 
 function usageInput(w, u) {
   w = w || widgetUsage();
@@ -501,10 +566,21 @@ function parseResult(agent, stdout, stderr, err) {
     r.ok = j.status === 'SUCCESS' && !!r.reply;
   }
   if (!j) {
-    r.reply = short((stdout || '') + '\n' + (stderr || ''), 2000) || (err ? String(err.message || err) : '응답 없음');
-    if (/not logged in|login/i.test(r.reply)) r.problem = '로그인 필요';
+    var raw = short((stdout || '') + '\n' + (stderr || ''), 2000);
+    if (raw) {
+      r.reply = raw;
+      if (/not logged in|login/i.test(r.reply)) r.problem = '로그인 필요';
+    } else if (err && err.killed) {
+      r.reply = '(시간 초과 또는 멈춤으로 중단됨)';
+    } else if (err) {
+      r.reply = '실행 실패' + (err.code != null ? ' (종료 코드 ' + err.code + ')' : '');
+    } else {
+      r.reply = '응답 없음';
+    }
   }
-  if (err && err.killed) r.reply = (r.reply ? r.reply + '\n' : '') + '(시간 초과 또는 멈춤으로 중단됨)';
+  if (err && err.killed && r.reply.indexOf('(시간 초과 또는 멈춤으로 중단됨)') < 0) {
+    r.reply = (r.reply ? r.reply + '\n' : '') + '(시간 초과 또는 멈춤으로 중단됨)';
+  }
   return r;
 }
 
@@ -968,6 +1044,7 @@ function state() {
   var pastJobs = wsJobs.filter(isPastJob);
   return {
     version: VERSION,
+    engineBuild: ENGINE_BUILD,
     now: Date.now(),
     settings: settings,
     workspace: { path: ws, name: ws ? path.basename(ws) : '', ok: !!ws },
@@ -977,10 +1054,11 @@ function state() {
       gitignored: gitignoreCovers(ws)
     } : null,
     usage: w,
-    agents: ['claude', 'gemini'].map(function (a) {
+    // 위젯 설정에서 켠 AI만, 위젯과 같은 순서로. supported=false면 상태·사용량만 보여 주고 일을 줄 수 없다
+    agents: enabledAgents().map(function (a) {
       var own = !!(running && running.agent === a);
       // busy: this center's job. external: agy runs started elsewhere (another center, tools/gemini.sh, a terminal)
-      return { id: a, name: NAME[a], bin: !!BIN[a], model: settings.models[a] || '', problem: problemOf(a),
+      return { id: a, name: NAME[a], supported: canRun(a), bin: !!BIN[a], model: settings.models[a] || '', problem: problemOf(a),
         busy: own, external: a === 'gemini' && !own && gr > 0,
         today: u[a], headroom: w[a].headroom, canContinue: !!agentState[a].lastSession };
     }),
@@ -1022,8 +1100,21 @@ var server = http.createServer(function (req, res) {
         var prompt = b && typeof b.prompt === 'string' ? b.prompt.trim() : '';
         if (!prompt || prompt.length > 20000) return sendJson(res, 400, { error: '요청 내용이 비었거나 너무 깁니다' });
         var mode = loadSettings().mode;
-        var target = MODES.indexOf(b.target) >= 0 ? b.target : mode;   // 보낼 때 고르지 않으면 설정의 방식을 따른다
-        var worker = target === 'auto' && (b.worker === 'claude' || b.worker === 'gemini') ? b.worker : '';   // 협업에서 작업자 지정(없으면 자동)
+        var target = b.target === undefined || b.target === null || b.target === '' ? mode : b.target;   // 보낼 때 고르지 않으면 설정의 방식을 따른다
+        if (target !== 'auto') {
+          var targetError = agentRequestError(target, 'target');
+          if (targetError) return sendJson(res, 400, { error: targetError });
+        }
+        /* 실행 가능한 AI가 모두 꺼져 있으면 pickRoles 폴백이 꺼둔 AI를 실행하지 않게 막는다 */
+        if (target === 'auto' && !enabledAgents().some(canRun)) {
+          return sendJson(res, 400, { error: '협업을 실행할 수 있는 AI(Claude·Gemini)가 위젯 설정에서 꺼져 있어요' });
+        }
+        var worker = '';   // 협업에서 작업자 지정(없으면 자동)
+        if (target === 'auto' && b.worker && b.worker !== 'auto') {
+          var workerError = agentRequestError(b.worker, 'worker');
+          if (workerError) return sendJson(res, 400, { error: workerError });
+          worker = b.worker;
+        }
         var j = newJob({ prompt: prompt, target: target, cont: !!b.cont, worker: worker });
         sendJson(res, 200, { id: j.id });
       });
@@ -1047,7 +1138,7 @@ var server = http.createServer(function (req, res) {
       return setTimeout(function () { server.close(); process.exit(0); }, 100);
     }
     if (u.pathname === '/api/clear-problem') {
-      ['claude', 'gemini'].forEach(function (a) { setProblem(a, BIN[a] ? '' : '실행 파일 없음'); });
+      AGENT_DEFS.forEach(function (d) { setProblem(d.id, baseProblem(d.id)); });
       return sendJson(res, 200, { ok: true });
     }
     return send(res, 404, 'text/plain; charset=utf-8', '없음');
@@ -1100,7 +1191,11 @@ if (require.main === module) {
 }
 
 module.exports = {
+  AGENT_DEFS: AGENT_DEFS,
+  enabledFrom: enabledFrom,
+  fnv1a: fnv1a,
   pickRoles: pickRoles,
+  parseResult: parseResult,
   parseVerdict: parseVerdict,
   parseHandoff: parseHandoff,
   normalizeHandoffTarget: normalizeHandoffTarget,

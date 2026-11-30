@@ -1857,3 +1857,160 @@ fn scene_preview_stretches_the_entire_layer_background() {
         end
     );
 }
+
+#[test]
+fn collab_page_past_history_toggle_expands_and_collapses() {
+    use crate::collab::{EngineState, Job, Workspace};
+
+    fn find_text_rect_in_shape(shape: &egui::epaint::Shape, needle: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::epaint::Shape::Text(text) if text.galley.job.text.contains(needle) => {
+                Some(egui::Rect::from_min_size(text.pos, text.galley.size()))
+            }
+            egui::epaint::Shape::Vec(shapes) => shapes
+                .iter()
+                .find_map(|child| find_text_rect_in_shape(child, needle)),
+            _ => None,
+        }
+    }
+
+    fn find_text_rect(shapes: &[egui::epaint::ClippedShape], needle: &str) -> Option<egui::Rect> {
+        shapes
+            .iter()
+            .find_map(|clipped| find_text_rect_in_shape(&clipped.shape, needle))
+    }
+
+    let context = egui::Context::default();
+    configure_style(&context, LanguageId::English);
+    let mut app = app_with_surfaces(vec![root("main")]);
+    app.page = Page::Collab;
+    app.collab.set_test_connected(EngineState {
+        engine_build: crate::collab::bundled_engine_build().to_owned(),
+        now: 1_700_000_000_000.0,
+        workspace: Workspace {
+            path: r"C:\work\demo".into(),
+            name: "demo".into(),
+            ok: true,
+        },
+        jobs: vec![
+            Job {
+                id: "past-1".into(),
+                thread: "past-1".into(),
+                at: 1_699_999_000_000.0,
+                ended: 1_699_999_010_000.0,
+                prompt: "Past task one".into(),
+                from: "user".into(),
+                target: "auto".into(),
+                agent: "claude".into(),
+                status: "done".into(),
+                reply: "Past reply one".into(),
+                past: true,
+                ..Job::default()
+            },
+            Job {
+                id: "past-2".into(),
+                thread: "past-2".into(),
+                at: 1_699_999_100_000.0,
+                ended: 1_699_999_110_000.0,
+                prompt: "Past task two".into(),
+                from: "user".into(),
+                target: "auto".into(),
+                agent: "gemini".into(),
+                status: "done".into(),
+                reply: "Past reply two".into(),
+                past: true,
+                ..Job::default()
+            },
+        ],
+        ..EngineState::default()
+    });
+
+    let screen_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1100.0, 850.0));
+    let run_frame = |app: &mut StudioApp, events: Vec<egui::Event>| {
+        let input = egui::RawInput {
+            screen_rect: Some(screen_rect),
+            events,
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| app.shell(ui));
+        output.textures_delta.clear();
+        output.shapes
+    };
+
+    // 첫 프레임에서 composer 높이가 측정되므로 두 프레임 그려 레이아웃을 안정화한다.
+    let _ = run_frame(&mut app, Vec::new());
+    let shapes = run_frame(&mut app, Vec::new());
+    assert!(!app.collab.is_past_open());
+    let show_rect = find_text_rect(&shapes, "Show past history")
+        .expect("전체 대시보드 협업 페이지에서 Show past history 버튼이 그려져야 함");
+    let show_center = show_rect.center();
+
+    // 포인터 이동 -> 누름 -> 뗌으로 클릭한다.
+    run_frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(show_center),
+            egui::Event::PointerButton {
+                pos: show_center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    run_frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(show_center),
+            egui::Event::PointerButton {
+                pos: show_center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert!(
+        app.collab.is_past_open(),
+        "실제 협업 페이지에서 지난 기록 펼치기 클릭 후 past_open이 켜져야 함"
+    );
+
+    let shapes = run_frame(&mut app, vec![egui::Event::PointerMoved(show_center)]);
+    let hide_rect = find_text_rect(&shapes, "Hide past history")
+        .expect("펼친 뒤 Hide past history 버튼이 그려져야 함");
+    assert!(
+        find_text_rect(&shapes, "Past task one").is_some(),
+        "펼친 뒤 지난 작업 내용이 화면에 그려져야 함"
+    );
+
+    // 다시 클릭하면 접혀야 한다.
+    let hide_center = hide_rect.center();
+    run_frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(hide_center),
+            egui::Event::PointerButton {
+                pos: hide_center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    run_frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(hide_center),
+            egui::Event::PointerButton {
+                pos: hide_center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert!(
+        !app.collab.is_past_open(),
+        "실제 협업 페이지에서 다시 클릭하면 past_open이 접혀야 함"
+    );
+}
