@@ -982,8 +982,10 @@ mod tests {
         ] {
             let path = root.join(format!("grok.{extension}"));
             std::fs::write(&path, script).unwrap();
+            // This checks quoting, not speed: a cold powershell.exe on a busy
+            // CI runner can take longer than the app's 5-second limit.
             assert_eq!(
-                read_cli_version(path.to_str().unwrap(), Duration::from_secs(5)).as_deref(),
+                read_cli_version(path.to_str().unwrap(), Duration::from_secs(30)).as_deref(),
                 Some("1.2.3"),
                 "{}",
                 path.display()
