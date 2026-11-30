@@ -42,6 +42,7 @@ fn build_themes() {
     let output_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR was not set"));
     for name in [
         "classic-usage-widget.json",
+        "classic-clear.json",
         "compact-fluent-quad.json",
         "classic-vertical.json",
         "stacked-rows.json",

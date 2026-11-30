@@ -28,6 +28,7 @@ if(M){
 }
 if(MARKS) for(const [cid,key] of Object.entries(containers)){
   const i=ch.findIndex(c=>c.id===cid);
+  // 5h(y=5, h=13) ~ 7d(y=28, h=13) 범위 [5, 41]의 세로 가운데: (5 + 41 - 14) / 2 = 16
   ch.splice(i+1,0,{id:key+'-mark',name:key+' logo',render:'1',parent:cid,x:'0',y:'16',width:'14',height:'14',
     content:{type:'provider_mark',provider:key,color:{color:colors[key]}}});
 }

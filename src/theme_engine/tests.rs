@@ -2493,11 +2493,12 @@ fn starter_tray_icons_follow_enabled_providers() {
 
 #[test]
 fn built_in_themes_are_valid_and_cannot_be_saved_as_editable_themes() {
-    assert_eq!(BUILTIN_THEME_SOURCES.len(), 4);
+    assert_eq!(BUILTIN_THEME_SOURCES.len(), 5);
     assert_eq!(BUILTIN_THEME_SOURCES[0].0, CLASSIC_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[1].0, COMPACT_FLUENT_QUAD_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[2].0, CLASSIC_VERTICAL_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[3].0, STACKED_ROWS_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[1].0, CLASSIC_CLEAR_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[2].0, COMPACT_FLUENT_QUAD_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[3].0, CLASSIC_VERTICAL_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[4].0, STACKED_ROWS_THEME_ID);
     assert!(REMOVED_BUILTIN_THEME_IDS
         .iter()
         .all(|id| !is_builtin_theme_id(id)));
