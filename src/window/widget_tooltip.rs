@@ -106,14 +106,12 @@ fn collab_summary_line(
     if !indicator.connected {
         return None;
     }
-    let working_key = indicator.working.or_else(|| {
-        if indicator.claude_busy {
-            Some("claude")
-        } else if indicator.gemini_busy {
-            Some("antigravity")
-        } else {
-            None
-        }
+    let working_key = indicator.working.or(if indicator.claude_busy {
+        Some("claude")
+    } else if indicator.gemini_busy {
+        Some("antigravity")
+    } else {
+        None
     });
     let Some(provider) = working_key.and_then(ProviderId::from_key) else {
         return Some(language.text("Collaboration center idle").to_string());
@@ -172,11 +170,9 @@ fn content(owner: HWND) -> Option<(String, bool, HWND)> {
     } else {
         Vec::new()
     };
-    if let Some(collab_line) = collab_summary_line(
-        runtime.collab,
-        crate::collab::now_unix_ms(),
-        state.language,
-    ) {
+    if let Some(collab_line) =
+        collab_summary_line(runtime.collab, crate::collab::now_unix_ms(), state.language)
+    {
         if lines.is_empty() {
             lines.push(state.language.strings().window_title.to_string());
         }
@@ -187,7 +183,11 @@ fn content(owner: HWND) -> Option<(String, bool, HWND)> {
     } else {
         lines.join("\n")
     };
-    Some((text, theme::is_dark_mode(), controller_for(state.hwnd.to_hwnd())))
+    Some((
+        text,
+        theme::is_dark_mode(),
+        controller_for(state.hwnd.to_hwnd()),
+    ))
 }
 
 fn set_theme(window: HWND, dark: bool) {

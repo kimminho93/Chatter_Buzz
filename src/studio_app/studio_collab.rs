@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 use crate::collab::{
     CollabStatus, ControlError, EngineState, HistorySummary, HistorySummaryLast, Job, ModelList,
-    StartError,
+    NodeInstallLaunch, StartError,
 };
 use crate::ui::theme::{danger, success};
 
@@ -91,6 +91,7 @@ pub(super) struct CollabView {
     notice: Arc<Mutex<Option<Notice>>>,
     acting: Arc<AtomicBool>,
     starting_since: Option<Instant>,
+    cancel_starting: Arc<AtomicBool>,
     draft: String,
     confirm_stop: bool,
     popover_open: bool,
@@ -114,6 +115,7 @@ impl CollabView {
             notice: Arc::new(Mutex::new(None)),
             acting: Arc::new(AtomicBool::new(false)),
             starting_since: None,
+            cancel_starting: Arc::new(AtomicBool::new(false)),
             draft: String::new(),
             confirm_stop: false,
             popover_open: false,
@@ -127,7 +129,10 @@ impl CollabView {
 
     fn refresh(&mut self, context: &egui::Context) {
         let forced = self.refresh_now.swap(false, Ordering::AcqRel);
-        let due = forced || self.last_request.is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
+        let due = forced
+            || self
+                .last_request
+                .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
         if !due || self.fetching.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -157,25 +162,40 @@ impl CollabView {
         self.models_for_pid = pid;
         let models = Arc::clone(&self.models);
         let context = context.clone();
-        let _ = std::thread::Builder::new().name("collab-models".into()).spawn(move || {
-            let list = crate::collab::read_connection()
-                .and_then(|connection| crate::collab::fetch_models(&connection, MODELS_TIMEOUT));
-            *models.lock().unwrap_or_else(|error| error.into_inner()) = list;
-            context.request_repaint();
-        });
+        let _ = std::thread::Builder::new()
+            .name("collab-models".into())
+            .spawn(move || {
+                let list = crate::collab::read_connection().and_then(|connection| {
+                    crate::collab::fetch_models(&connection, MODELS_TIMEOUT)
+                });
+                *models.lock().unwrap_or_else(|error| error.into_inner()) = list;
+                context.request_repaint();
+            });
     }
 
     fn snapshot(&self) -> Option<CollabStatus> {
-        self.status.lock().unwrap_or_else(|error| error.into_inner()).clone()
+        self.status
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     fn model_list(&self) -> Option<ModelList> {
-        self.models.lock().unwrap_or_else(|error| error.into_inner()).clone()
+        self.models
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     fn current_notice(&self) -> Option<Notice> {
-        let mut notice = self.notice.lock().unwrap_or_else(|error| error.into_inner());
-        if notice.as_ref().is_some_and(|notice| notice.at.elapsed() > NOTICE_FOR) {
+        let mut notice = self
+            .notice
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if notice
+            .as_ref()
+            .is_some_and(|notice| notice.at.elapsed() > NOTICE_FOR)
+        {
             *notice = None;
         }
         notice.clone()
@@ -199,20 +219,30 @@ impl CollabView {
         let notice = Arc::clone(&self.notice);
         let refresh_now = Arc::clone(&self.refresh_now);
         let context = context.clone();
-        let spawned = std::thread::Builder::new().name("collab-action".into()).spawn(move || {
-            let result = job();
-            let next = match result {
-                Ok(Some(text)) => Some(Notice { text, error: false, at: Instant::now() }),
-                Ok(None) => None,
-                Err(text) => Some(Notice { text, error: true, at: Instant::now() }),
-            };
-            if next.is_some() {
-                *notice.lock().unwrap_or_else(|error| error.into_inner()) = next;
-            }
-            acting.store(false, Ordering::Release);
-            refresh_now.store(true, Ordering::Release);
-            context.request_repaint();
-        });
+        let spawned = std::thread::Builder::new()
+            .name("collab-action".into())
+            .spawn(move || {
+                let result = job();
+                let next = match result {
+                    Ok(Some(text)) => Some(Notice {
+                        text,
+                        error: false,
+                        at: Instant::now(),
+                    }),
+                    Ok(None) => None,
+                    Err(text) => Some(Notice {
+                        text,
+                        error: true,
+                        at: Instant::now(),
+                    }),
+                };
+                if next.is_some() {
+                    *notice.lock().unwrap_or_else(|error| error.into_inner()) = next;
+                }
+                acting.store(false, Ordering::Release);
+                refresh_now.store(true, Ordering::Release);
+                context.request_repaint();
+            });
         if spawned.is_err() {
             self.acting.store(false, Ordering::Release);
         }
@@ -221,9 +251,9 @@ impl CollabView {
 
 fn control_error(language: LanguageId, error: ControlError) -> String {
     match error {
-        ControlError::Unreachable => {
-            language.text("Couldn't reach the collaboration center").to_owned()
-        }
+        ControlError::Unreachable => language
+            .text("Couldn't reach the collaboration center")
+            .to_owned(),
         ControlError::Rejected(reason) => reason,
     }
 }
@@ -353,7 +383,11 @@ fn truncate_name(text: &str, max_chars: usize) -> String {
 
 fn agent_remaining_percent(state: &EngineState, id: &str) -> Option<u32> {
     let agent = state.agent(id);
-    let usage = if id == "claude" { &state.usage.claude } else { &state.usage.gemini };
+    let usage = if id == "claude" {
+        &state.usage.claude
+    } else {
+        &state.usage.gemini
+    };
     agent
         .and_then(|item| item.headroom)
         .or(usage.headroom)
@@ -401,11 +435,7 @@ fn history_outcome_label(
     }
 }
 
-fn past_summary_subtitle(
-    language: LanguageId,
-    summary: &HistorySummary,
-    now: f64,
-) -> String {
+fn past_summary_subtitle(language: LanguageId, summary: &HistorySummary, now: f64) -> String {
     let single_line = summary.last.prompt.replace(['\r', '\n'], " ");
     let (prompt, _) = preview(&single_line, 40);
     let (outcome, _) = history_outcome_label(language, &summary.last);
@@ -424,11 +454,7 @@ fn past_summary_subtitle(
     }
 }
 
-fn history_divider_text(
-    language: LanguageId,
-    summary: &HistorySummary,
-    now: f64,
-) -> String {
+fn history_divider_text(language: LanguageId, summary: &HistorySummary, now: f64) -> String {
     let (outcome, _) = history_outcome_label(language, &summary.last);
     let count = summary.count.to_string();
     let ago = ago_text(language, summary.last.at, now);
@@ -482,7 +508,11 @@ fn effective_history_summary(
     state: &EngineState,
     past_threads: &[Vec<&Job>],
 ) -> Option<HistorySummary> {
-    if let Some(summary) = state.history.as_ref().and_then(|history| history.summary.as_ref()) {
+    if let Some(summary) = state
+        .history
+        .as_ref()
+        .and_then(|history| history.summary.as_ref())
+    {
         let mut out = summary.clone();
         if out.count == 0 && !past_threads.is_empty() {
             out.count = past_threads.len() as u32;
@@ -496,7 +526,11 @@ fn effective_history_summary(
         .find(|job| job.from == "user")
         .or_else(|| last_thread.first().copied())?;
     let last_job = last_thread.last().copied()?;
-    let last_review = last_thread.iter().rev().copied().find(|job| job.phase == "review");
+    let last_review = last_thread
+        .iter()
+        .rev()
+        .copied()
+        .find(|job| job.phase == "review");
     let since = past_threads
         .first()
         .and_then(|jobs| jobs.first())
@@ -505,9 +539,15 @@ fn effective_history_summary(
         count: past_threads.len() as u32,
         last: HistorySummaryLast {
             prompt: root.prompt.clone(),
-            verdict: last_review.map(|job| job.verdict.clone()).unwrap_or_default(),
+            verdict: last_review
+                .map(|job| job.verdict.clone())
+                .unwrap_or_default(),
             status: last_job.status.clone(),
-            at: if last_job.ended > 0.0 { last_job.ended } else { last_job.at },
+            at: if last_job.ended > 0.0 {
+                last_job.ended
+            } else {
+                last_job.at
+            },
         },
         since,
     })
@@ -523,10 +563,7 @@ enum ConversationSection<'a> {
 
 /// Ordered conversation sections: past summary card -> (when `past_open`)
 /// dimmed past threads -> divider -> current-session threads.
-fn plan_conversation(
-    state: &EngineState,
-    past_open: bool,
-) -> (Vec<ConversationSection<'_>>, bool) {
+fn plan_conversation(state: &EngineState, past_open: bool) -> (Vec<ConversationSection<'_>>, bool) {
     let split = split_past_threads(state.threads());
     let has_past_threads = !split.past.is_empty();
     let summary = effective_history_summary(state, &split.past);
@@ -619,11 +656,16 @@ fn button(ui: &mut egui::Ui, text: &str, primary: bool, enabled: bool) -> bool {
 
 fn danger_button(ui: &mut egui::Ui, text: &str) -> bool {
     ui.add(
-        egui::Button::new(egui::RichText::new(text).size(12.0).strong().color(egui::Color32::WHITE))
-            .fill(danger())
-            .stroke(egui::Stroke::NONE)
-            .corner_radius(egui::CornerRadius::same(8))
-            .min_size(egui::vec2(0.0, 26.0)),
+        egui::Button::new(
+            egui::RichText::new(text)
+                .size(12.0)
+                .strong()
+                .color(egui::Color32::WHITE),
+        )
+        .fill(danger())
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(egui::CornerRadius::same(8))
+        .min_size(egui::vec2(0.0, 26.0)),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
     .clicked()
@@ -673,7 +715,9 @@ fn trailing_icon_button(
     } else {
         style.text_color.gamma_multiply(0.5)
     };
-    let mut rich = egui::RichText::new(text).size(style.font_size).color(text_color);
+    let mut rich = egui::RichText::new(text)
+        .size(style.font_size)
+        .color(text_color);
     if style.strong {
         rich = rich.strong();
     }
@@ -687,11 +731,23 @@ fn trailing_icon_button(
     let gap = 5.0;
     let icon_size = 13.0;
     let width = (pad_x * 2.0 + galley.size().x + gap + icon_size).ceil();
-    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, style.height), sense);
     let hovered = enabled && response.hovered();
-    let fill = if hovered { style.hover_fill } else { style.fill };
-    let border = if hovered { style.hover_border } else { style.border };
+    let fill = if hovered {
+        style.hover_fill
+    } else {
+        style.fill
+    };
+    let border = if hovered {
+        style.hover_border
+    } else {
+        style.border
+    };
     ui.painter().rect(
         rect,
         egui::CornerRadius::same(8),
@@ -710,7 +766,11 @@ fn trailing_icon_button(
         icon_rect,
         icon,
         icon_size,
-        if enabled { muted() } else { muted().gamma_multiply(0.5) },
+        if enabled {
+            muted()
+        } else {
+            muted().gamma_multiply(0.5)
+        },
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     if enabled {
@@ -746,12 +806,20 @@ fn segmented<'a>(
                                 .strong()
                                 .color(if on { strong_text() } else { muted() }),
                         )
-                        .fill(if on { control_fill() } else { egui::Color32::TRANSPARENT })
+                        .fill(if on {
+                            control_fill()
+                        } else {
+                            egui::Color32::TRANSPARENT
+                        })
                         .stroke(egui::Stroke::NONE)
                         .corner_radius(egui::CornerRadius::same(6))
                         .min_size(egui::vec2(64.0, 26.0)),
                     );
-                    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                        && !on
+                    {
                         picked = Some(*value);
                     }
                 }
@@ -763,13 +831,19 @@ fn segmented<'a>(
 fn paint_power_icon(painter: &egui::Painter, rect: egui::Rect) {
     let c = rect.center();
     let stroke = egui::Stroke::new(1.8, muted());
-    painter.line_segment([egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y - 1.5)], stroke);
+    painter.line_segment(
+        [egui::pos2(c.x, c.y - 9.0), egui::pos2(c.x, c.y - 1.5)],
+        stroke,
+    );
     let r = 7.5;
     let steps = 20;
     let mut points = Vec::with_capacity(steps + 1);
     for i in 0..=steps {
         let angle = (-48.0_f32 + (i as f32 / steps as f32) * 276.0).to_radians();
-        points.push(egui::pos2(c.x + r * angle.cos(), c.y + 0.5 + r * angle.sin()));
+        points.push(egui::pos2(
+            c.x + r * angle.cos(),
+            c.y + 0.5 + r * angle.sin(),
+        ));
     }
     for pair in points.windows(2) {
         painter.line_segment([pair[0], pair[1]], stroke);
@@ -825,7 +899,12 @@ fn centered_state(
                 paint_icon(ui.painter(), rect);
                 ui.add_space(4.0);
             }
-            ui.label(egui::RichText::new(title).size(18.0).strong().color(strong_text()));
+            ui.label(
+                egui::RichText::new(title)
+                    .size(18.0)
+                    .strong()
+                    .color(strong_text()),
+            );
             if !description.is_empty() {
                 let desc_w = (avail.x - 48.0).clamp(180.0, 340.0);
                 ui.allocate_ui_with_layout(
@@ -857,7 +936,9 @@ fn show_notice_banner(ui: &mut egui::Ui, notice: &Notice) {
         .inner_margin(egui::Margin::symmetric(16, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.add(egui::Label::new(egui::RichText::new(&notice.text).size(13.0).color(color)).wrap());
+            ui.add(
+                egui::Label::new(egui::RichText::new(&notice.text).size(13.0).color(color)).wrap(),
+            );
         });
 }
 
@@ -906,10 +987,18 @@ impl StudioApp {
 }
 
 fn collab_off(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView) {
-    let starting = view.starting_since.is_some_and(|at| at.elapsed() < START_GRACE);
+    if view.cancel_starting.swap(false, Ordering::AcqRel) {
+        view.starting_since = None;
+    }
+    let starting = view
+        .starting_since
+        .is_some_and(|at| at.elapsed() < START_GRACE);
     if view.starting_since.is_some() && !starting {
         view.starting_since = None;
-        *view.notice.lock().unwrap_or_else(|error| error.into_inner()) = Some(Notice {
+        *view
+            .notice
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(Notice {
             text: language
                 .text("The collaboration center didn't start. See engine.log in the collab folder.")
                 .to_owned(),
@@ -929,17 +1018,38 @@ fn collab_off(ui: &mut egui::Ui, language: LanguageId, view: &mut CollabView) {
         language.text("Turn it on to give Claude and Gemini work from here."),
         Some((label, !starting && !view.is_acting())),
     ) {
+        view.cancel_starting.store(false, Ordering::Release);
         view.starting_since = Some(Instant::now());
         let language_for_job = language;
+        let cancel_starting = Arc::clone(&view.cancel_starting);
         view.act(ui.ctx(), move || match crate::collab::start_engine() {
             Ok(()) => Ok(None),
-            Err(StartError::NodeMissing) => Err(language_for_job
-                .text("Node.js is required. Install it from nodejs.org and try again.")
-                .to_owned()),
+            Err(StartError::NodeMissing) => {
+                cancel_starting.store(true, Ordering::Release);
+                match crate::collab::launch_node_installer() {
+                    Ok(NodeInstallLaunch::Winget) => Ok(Some(
+                        language_for_job
+                            .text("Node.js was not found. Starting Node.js installation via WinGet… Once it finishes, try again.")
+                            .to_owned(),
+                    )),
+                    Ok(NodeInstallLaunch::Browser) => Ok(Some(
+                        language_for_job
+                            .text("Node.js is required. Opening nodejs.org so you can install it, then try again.")
+                            .to_owned(),
+                    )),
+                    Err(_) => Err(language_for_job
+                        .text("Node.js is required. Install it from nodejs.org and try again.")
+                        .to_owned()),
+                }
+            }
             Err(StartError::NoFreePort) => {
+                cancel_starting.store(true, Ordering::Release);
                 Err(language_for_job.text("Ports 8787 to 8799 are all in use.").to_owned())
             }
-            Err(StartError::Failed(reason)) => Err(reason),
+            Err(StartError::Failed(reason)) => {
+                cancel_starting.store(true, Ordering::Release);
+                Err(reason)
+            }
         });
     }
 }
@@ -957,8 +1067,7 @@ fn collab_connected(
     }
 
     // (1) Thin top header bar
-    let (header_rect, pills_rect, pill_clicked) =
-        collab_header(ui, language, owner, view, state);
+    let (header_rect, pills_rect, pill_clicked) = collab_header(ui, language, owner, view, state);
     if pill_clicked {
         view.popover_open = !view.popover_open;
     }
@@ -1010,7 +1119,15 @@ fn collab_connected(
 
     // Popover anchored below the right side of the header
     if view.popover_open {
-        collab_popover(ui, language, view, state, header_rect, pills_rect, pill_clicked);
+        collab_popover(
+            ui,
+            language,
+            view,
+            state,
+            header_rect,
+            pills_rect,
+            pill_clicked,
+        );
     }
 }
 
@@ -1037,7 +1154,10 @@ fn usage_pill(
 ) -> egui::Response {
     let name = agent_name(id);
     let name_galley = egui::WidgetText::from(
-        egui::RichText::new(name).size(12.0).strong().color(strong_text()),
+        egui::RichText::new(name)
+            .size(12.0)
+            .strong()
+            .color(strong_text()),
     )
     .into_galley(
         ui,
@@ -1046,13 +1166,17 @@ fn usage_pill(
         egui::TextStyle::Body,
     );
     let pct_galley = percent.map(|pct| {
-        egui::WidgetText::from(egui::RichText::new(format!("{pct}%")).size(12.0).color(muted()))
-            .into_galley(
-                ui,
-                Some(egui::TextWrapMode::Extend),
-                f32::INFINITY,
-                egui::TextStyle::Body,
-            )
+        egui::WidgetText::from(
+            egui::RichText::new(format!("{pct}%"))
+                .size(12.0)
+                .color(muted()),
+        )
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
     });
 
     let pad_x = 10.0;
@@ -1061,12 +1185,13 @@ fn usage_pill(
     let content_w = dot_size
         + gap
         + name_galley.size().x
-        + pct_galley.as_ref().map_or(0.0, |galley| gap + galley.size().x);
+        + pct_galley
+            .as_ref()
+            .map_or(0.0, |galley| gap + galley.size().x);
     let pill_w = (pad_x * 2.0 + content_w).ceil();
     let pill_h = (name_galley.size().y.max(14.0) + 10.0).ceil();
 
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(pill_w, pill_h), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(pill_w, pill_h), egui::Sense::click());
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
@@ -1091,8 +1216,11 @@ fn usage_pill(
     // Paint dot -> name -> percent left-to-right regardless of parent layout direction.
     let cy = rect.center().y;
     let mut x = rect.left() + pad_x;
-    ui.painter()
-        .circle_filled(egui::pos2(x + dot_size / 2.0, cy), dot_size / 2.0, dot_color);
+    ui.painter().circle_filled(
+        egui::pos2(x + dot_size / 2.0, cy),
+        dot_size / 2.0,
+        dot_color,
+    );
     x += dot_size + gap;
     let name_w = name_galley.size().x;
     ui.painter().galley(
@@ -1102,11 +1230,8 @@ fn usage_pill(
     );
     x += name_w + gap;
     if let Some(galley) = pct_galley {
-        ui.painter().galley(
-            egui::pos2(x, cy - galley.size().y / 2.0),
-            galley,
-            muted(),
-        );
+        ui.painter()
+            .galley(egui::pos2(x, cy - galley.size().y / 2.0), galley, muted());
     }
 
     response
@@ -1119,13 +1244,23 @@ fn collab_header(
     view: &mut CollabView,
     state: &EngineState,
 ) -> (egui::Rect, egui::Rect, bool) {
-    let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
+    let now = if state.now > 0.0 {
+        state.now
+    } else {
+        crate::collab::now_unix_ms()
+    };
     let busy = state
         .running
         .as_ref()
         .map(|job| job.agent.as_str())
         .filter(|id| !id.is_empty())
-        .or_else(|| state.agents.iter().find(|agent| agent.busy).map(|agent| agent.id.as_str()));
+        .or_else(|| {
+            state
+                .agents
+                .iter()
+                .find(|agent| agent.busy)
+                .map(|agent| agent.id.as_str())
+        });
     let elsewhere = state
         .agents
         .iter()
@@ -1328,13 +1463,13 @@ fn usage_bar_row(ui: &mut egui::Ui, label: &str, pct_left: Option<f64>, color: e
         let value_w = 36.0;
         let bar_w = (ui.available_width() - value_w - 8.0).max(40.0);
         let (track_rect, _) = ui.allocate_exact_size(egui::vec2(bar_w, 6.0), egui::Sense::hover());
-        ui.painter().rect_filled(track_rect, 3.0, egui::Color32::from_rgb(53, 57, 68));
+        ui.painter()
+            .rect_filled(track_rect, 3.0, egui::Color32::from_rgb(53, 57, 68));
         if let Some(pct) = pct_left {
             let frac = (pct / 100.0).clamp(0.0, 1.0) as f32;
             if frac > 0.0 {
                 let fill_w = (track_rect.width() * frac).max(4.0).min(track_rect.width());
-                let fill_rect =
-                    egui::Rect::from_min_size(track_rect.min, egui::vec2(fill_w, 6.0));
+                let fill_rect = egui::Rect::from_min_size(track_rect.min, egui::vec2(fill_w, 6.0));
                 ui.painter().rect_filled(fill_rect, 3.0, color);
             }
         }
@@ -1347,7 +1482,11 @@ fn usage_bar_row(ui: &mut egui::Ui, label: &str, pct_left: Option<f64>, color: e
                 egui::RichText::new(text)
                     .size(11.5)
                     .strong()
-                    .color(if pct_left.is_some() { strong_text() } else { muted() }),
+                    .color(if pct_left.is_some() {
+                        strong_text()
+                    } else {
+                        muted()
+                    }),
             );
         });
     });
@@ -1412,89 +1551,97 @@ fn collab_popover(
                             &state.usage.gemini
                         };
                         let color = agent_color(id);
-                        card(ui, border_subtle(), egui::Margin::symmetric(12, 10), 11, |ui| {
-                            ui.spacing_mut().item_spacing.y = 6.0;
-                            ui.horizontal(|ui| {
-                                dot(ui, color, 8.0);
-                                ui.label(
-                                    egui::RichText::new(agent_name(id))
-                                        .size(13.0)
-                                        .strong()
-                                        .color(strong_text()),
-                                );
-                                if let Some(role) = role_badge(language, state, id) {
+                        card(
+                            ui,
+                            border_subtle(),
+                            egui::Margin::symmetric(12, 10),
+                            11,
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                ui.horizontal(|ui| {
+                                    dot(ui, color, 8.0);
                                     ui.label(
-                                        egui::RichText::new(role).size(11.5).color(muted()),
+                                        egui::RichText::new(agent_name(id))
+                                            .size(13.0)
+                                            .strong()
+                                            .color(strong_text()),
+                                    );
+                                    if let Some(role) = role_badge(language, state, id) {
+                                        ui.label(
+                                            egui::RichText::new(role).size(11.5).color(muted()),
+                                        );
+                                    }
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if !agent.problem.is_empty() {
+                                                if agent.bin
+                                                    && text_button(ui, language.text("Check again"))
+                                                    && !view.is_acting()
+                                                {
+                                                    view.act(ui.ctx(), move || {
+                                                        crate::collab::post(
+                                                            "/api/clear-problem",
+                                                            &serde_json::json!({}),
+                                                            CONTROL_TIMEOUT,
+                                                        )
+                                                        .map(|_| None)
+                                                        .map_err(|error| {
+                                                            control_error(language, error)
+                                                        })
+                                                    });
+                                                }
+                                                chip(ui, &agent.problem, danger());
+                                            } else if agent.busy {
+                                                chip(ui, language.text("Working"), color);
+                                            } else if agent.external {
+                                                chip(ui, language.text("Working elsewhere"), color);
+                                            } else {
+                                                chip(ui, language.text("OK"), success());
+                                            }
+                                        },
+                                    );
+                                });
+
+                                if usage.session.is_none() && usage.weekly.is_none() {
+                                    muted_label(ui, language.text("No usage data"), 12.0);
+                                } else {
+                                    usage_bar_row(
+                                        ui,
+                                        language.strings().session_window,
+                                        usage.session.as_ref().map(|s| 100.0 - s.used),
+                                        color,
+                                    );
+                                    usage_bar_row(
+                                        ui,
+                                        language.text("Weekly"),
+                                        usage.weekly.as_ref().map(|w| 100.0 - w.used),
+                                        color,
                                     );
                                 }
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if !agent.problem.is_empty() {
-                                            if agent.bin
-                                                && text_button(ui, language.text("Check again"))
-                                                && !view.is_acting()
-                                            {
-                                                view.act(ui.ctx(), move || {
-                                                    crate::collab::post(
-                                                        "/api/clear-problem",
-                                                        &serde_json::json!({}),
-                                                        CONTROL_TIMEOUT,
-                                                    )
-                                                    .map(|_| None)
-                                                    .map_err(|error| control_error(language, error))
-                                                });
-                                            }
-                                            chip(ui, &agent.problem, danger());
-                                        } else if agent.busy {
-                                            chip(ui, language.text("Working"), color);
-                                        } else if agent.external {
-                                            chip(ui, language.text("Working elsewhere"), color);
-                                        } else {
-                                            chip(ui, language.text("OK"), success());
-                                        }
-                                    },
-                                );
-                            });
 
-                            if usage.session.is_none() && usage.weekly.is_none() {
-                                muted_label(ui, language.text("No usage data"), 12.0);
-                            } else {
-                                usage_bar_row(
+                                key_value(
                                     ui,
-                                    language.strings().session_window,
-                                    usage.session.as_ref().map(|s| 100.0 - s.used),
-                                    color,
+                                    language.text("Today"),
+                                    &language
+                                        .text("{runs} runs · {tokens} tokens")
+                                        .replace("{runs}", &format!("{}", agent.today.runs as u64))
+                                        .replace("{tokens}", &tokens_text(agent.today.tokens)),
+                                    strong_text(),
                                 );
-                                usage_bar_row(
+
+                                if collab_model_picker(
                                     ui,
-                                    language.text("Weekly"),
-                                    usage.weekly.as_ref().map(|w| 100.0 - w.used),
-                                    color,
-                                );
-                            }
-
-                            key_value(
-                                ui,
-                                language.text("Today"),
-                                &language
-                                    .text("{runs} runs · {tokens} tokens")
-                                    .replace("{runs}", &format!("{}", agent.today.runs as u64))
-                                    .replace("{tokens}", &tokens_text(agent.today.tokens)),
-                                strong_text(),
-                            );
-
-                            if collab_model_picker(
-                                ui,
-                                language,
-                                view,
-                                models.as_ref(),
-                                id,
-                                &agent.model,
-                            ) {
-                                any_combo_open = true;
-                            }
-                        });
+                                    language,
+                                    view,
+                                    models.as_ref(),
+                                    id,
+                                    &agent.model,
+                                ) {
+                                    any_combo_open = true;
+                                }
+                            },
+                        );
                     }
 
                     // Turn off center (only when idle)
@@ -1554,7 +1701,11 @@ fn collab_model_picker(
     let default_name = language.text("Default (Claude Code setting)");
     let options: Vec<(String, String)> = match models {
         Some(list) => {
-            let source = if id == "claude" { &list.claude } else { &list.gemini };
+            let source = if id == "claude" {
+                &list.claude
+            } else {
+                &list.gemini
+            };
             let mut options: Vec<(String, String)> = source
                 .iter()
                 .map(|model| {
@@ -1589,7 +1740,11 @@ fn collab_model_picker(
         });
     let mut combo_open = false;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(language.text("Model")).size(12.0).color(muted()));
+        ui.label(
+            egui::RichText::new(language.text("Model"))
+                .size(12.0)
+                .color(muted()),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if options.is_empty() {
                 ui.add(
@@ -1603,9 +1758,7 @@ fn collab_model_picker(
             combo_open = ui
                 .add_enabled_ui(!view.is_acting(), |ui| {
                     let combo = egui::ComboBox::from_id_salt(("collab-model", id))
-                        .selected_text(
-                            egui::RichText::new(&shown).size(12.0).color(strong_text()),
-                        )
+                        .selected_text(egui::RichText::new(&shown).size(12.0).color(strong_text()))
                         .width(185.0)
                         .height(300.0)
                         .show_ui(ui, |ui| {
@@ -1635,7 +1788,12 @@ fn collab_model_picker(
 
 /* ---------------- (2) conversation area ---------------- */
 
-fn gitignore_banner(ui: &mut egui::Ui, language: LanguageId, workspace: &str, dismissed: &mut HashSet<String>) {
+fn gitignore_banner(
+    ui: &mut egui::Ui,
+    language: LanguageId,
+    workspace: &str,
+    dismissed: &mut HashSet<String>,
+) {
     let resp = egui::Frame::new()
         .fill(egui::Color32::from_rgb(35, 38, 45))
         .inner_margin(egui::Margin::symmetric(16, 7))
@@ -1673,7 +1831,10 @@ fn gitignore_banner(ui: &mut egui::Ui, language: LanguageId, workspace: &str, di
             });
         });
     ui.painter().line_segment(
-        [resp.response.rect.left_bottom(), resp.response.rect.right_bottom()],
+        [
+            resp.response.rect.left_bottom(),
+            resp.response.rect.right_bottom(),
+        ],
         egui::Stroke::new(1.0, border_subtle()),
     );
 }
@@ -1681,18 +1842,19 @@ fn gitignore_banner(ui: &mut egui::Ui, language: LanguageId, workspace: &str, di
 fn history_divider(ui: &mut egui::Ui, text: &str) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::hover());
-    let galley = ui.painter().layout_no_wrap(
-        text.to_owned(),
-        egui::FontId::proportional(11.5),
-        muted(),
-    );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(11.5), muted());
     let text_w = galley.size().x;
     let text_x = rect.center().x - text_w / 2.0;
     let text_y = rect.center().y - galley.size().y / 2.0;
     let stroke = egui::Stroke::new(1.0, border_subtle());
     if text_x - 10.0 > rect.left() {
         ui.painter().line_segment(
-            [egui::pos2(rect.left(), rect.center().y), egui::pos2(text_x - 10.0, rect.center().y)],
+            [
+                egui::pos2(rect.left(), rect.center().y),
+                egui::pos2(text_x - 10.0, rect.center().y),
+            ],
             stroke,
         );
     }
@@ -1705,7 +1867,8 @@ fn history_divider(ui: &mut egui::Ui, text: &str) {
             stroke,
         );
     }
-    ui.painter().galley(egui::pos2(text_x, text_y), galley, muted());
+    ui.painter()
+        .galley(egui::pos2(text_x, text_y), galley, muted());
 }
 
 fn collab_conversation(
@@ -1714,7 +1877,11 @@ fn collab_conversation(
     view: &mut CollabView,
     state: &EngineState,
 ) {
-    let now = if state.now > 0.0 { state.now } else { crate::collab::now_unix_ms() };
+    let now = if state.now > 0.0 {
+        state.now
+    } else {
+        crate::collab::now_unix_ms()
+    };
 
     if view.last_workspace != state.workspace.path {
         view.last_workspace.clone_from(&state.workspace.path);
@@ -1722,10 +1889,18 @@ fn collab_conversation(
     }
 
     // Optional one-line .gitignore banner pinned at the top of the conversation area
-    if state.history.as_ref().is_some_and(|history| history.gitignored == Some(false))
+    if state
+        .history
+        .as_ref()
+        .is_some_and(|history| history.gitignored == Some(false))
         && !view.dismissed_gitignore.contains(&state.workspace.path)
     {
-        gitignore_banner(ui, language, &state.workspace.path, &mut view.dismissed_gitignore);
+        gitignore_banner(
+            ui,
+            language,
+            &state.workspace.path,
+            &mut view.dismissed_gitignore,
+        );
     }
 
     let (sections, has_past_threads) = plan_conversation(state, view.past_open);
@@ -1875,7 +2050,11 @@ fn collab_thread(
     now: f64,
     expanded: &mut HashSet<String>,
 ) {
-    let root = jobs.iter().copied().find(|job| job.from == "user").or_else(|| jobs.first().copied());
+    let root = jobs
+        .iter()
+        .copied()
+        .find(|job| job.from == "user")
+        .or_else(|| jobs.first().copied());
     if let Some(root) = root {
         let prompt = root.prompt.trim();
         if !prompt.is_empty() {
@@ -1930,7 +2109,11 @@ fn user_prompt_bubble(
 
     let ago = ago_text(language, at, now);
     let mode = target_label(language, target);
-    let meta = if ago.is_empty() { mode.to_owned() } else { format!("{ago} · {mode}") };
+    let meta = if ago.is_empty() {
+        mode.to_owned()
+    } else {
+        format!("{ago} · {mode}")
+    };
     let meta_w = ui
         .painter()
         .layout_no_wrap(meta.clone(), egui::FontId::proportional(11.5), muted())
@@ -1950,7 +2133,12 @@ fn user_prompt_bubble(
             }
             bubble_rect = egui::Frame::new()
                 .fill(bubble_fill())
-                .corner_radius(egui::CornerRadius { nw: 14, ne: 14, sw: 14, se: 4 })
+                .corner_radius(egui::CornerRadius {
+                    nw: 14,
+                    ne: 14,
+                    sw: 14,
+                    se: 4,
+                })
                 .inner_margin(egui::Margin::symmetric(15, 11))
                 .show(ui, |ui| {
                     ui.set_width(inner_w);
@@ -2008,7 +2196,11 @@ fn collab_step_card(
     } else {
         (language.text("Auto"), muted())
     };
-    let border = if is_live { who_color.gamma_multiply(0.55) } else { border_subtle() };
+    let border = if is_live {
+        who_color.gamma_multiply(0.55)
+    } else {
+        border_subtle()
+    };
 
     card(ui, border, egui::Margin::symmetric(15, 12), 13, |ui| {
         ui.spacing_mut().item_spacing.y = 7.0;
@@ -2019,14 +2211,22 @@ fn collab_step_card(
             if is_live {
                 dot(ui, who_color, 7.0);
             }
-            ui.label(egui::RichText::new(who_name).size(12.5).strong().color(who_color));
+            ui.label(
+                egui::RichText::new(who_name)
+                    .size(12.5)
+                    .strong()
+                    .color(who_color),
+            );
             if let Some(phase) = phase_label(language, job) {
                 chip(ui, phase, phase_color(job));
             }
             if let Some((verdict, verdict_color)) = verdict_label(language, job) {
                 chip(ui, verdict, verdict_color);
             }
-            if matches!(job.status.as_str(), "running" | "queued" | "failed" | "stopped") {
+            if matches!(
+                job.status.as_str(),
+                "running" | "queued" | "failed" | "stopped"
+            ) {
                 let (label, color) = status_label(language, &job.status);
                 chip(ui, label, color);
             }
@@ -2034,9 +2234,10 @@ fn collab_step_card(
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let stats = if is_live {
                     if job.started > 0.0 {
-                        language
-                            .text("{time} elapsed")
-                            .replace("{time}", &duration_text(language, (now - job.started) / 1000.0))
+                        language.text("{time} elapsed").replace(
+                            "{time}",
+                            &duration_text(language, (now - job.started) / 1000.0),
+                        )
                     } else {
                         String::new()
                     }
@@ -2105,7 +2306,8 @@ fn collab_step_card(
                 preview(&text, REPLY_PREVIEW_CHARS)
             };
             ui.add(
-                egui::Label::new(egui::RichText::new(&shown).size(13.5).color(strong_text())).wrap(),
+                egui::Label::new(egui::RichText::new(&shown).size(13.5).color(strong_text()))
+                    .wrap(),
             );
             if !job.error.is_empty() && !job.reply.trim().is_empty() {
                 ui.add(
@@ -2303,9 +2505,8 @@ fn collab_composer(
                             } else {
                                 language.text("Send")
                             };
-                            if (button(ui, label, true, can_send) || (enter_send && can_send))
-                                && can_send
-                            {
+                            let send_clicked = button(ui, label, true, can_send);
+                            if (send_clicked || enter_send) && can_send {
                                 let prompt = view.draft.trim().to_owned();
                                 view.draft.clear();
                                 let body = serde_json::json!({ "prompt": prompt });
@@ -2322,7 +2523,10 @@ fn collab_composer(
         });
 
     ui.painter().line_segment(
-        [wrap_resp.response.rect.left_top(), wrap_resp.response.rect.right_top()],
+        [
+            wrap_resp.response.rect.left_top(),
+            wrap_resp.response.rect.right_top(),
+        ],
         egui::Stroke::new(1.0, border_subtle()),
     );
 }
@@ -2376,7 +2580,10 @@ mod tests {
 
         let english = LanguageId::English;
         let mut state = EngineState {
-            settings: Settings { mode: "auto".into(), ..Settings::default() },
+            settings: Settings {
+                mode: "auto".into(),
+                ..Settings::default()
+            },
             roles: Some(Roles {
                 director: Some("claude".into()),
                 worker: "gemini".into(),
@@ -2404,7 +2611,11 @@ mod tests {
     #[test]
     fn phase_and_verdict_labels_match_role_flow() {
         let english = LanguageId::English;
-        let mut job = Job { phase: "plan".into(), from: "user".into(), ..Job::default() };
+        let mut job = Job {
+            phase: "plan".into(),
+            from: "user".into(),
+            ..Job::default()
+        };
         assert_eq!(phase_label(english, &job), Some("Plan"));
         assert_eq!(verdict_label(english, &job), None);
 
@@ -2426,8 +2637,15 @@ mod tests {
         assert_eq!(phase_label(english, &review), Some("Review"));
         assert_eq!(verdict_label(english, &review), Some(("Passed", success())));
 
-        let revise = Job { phase: "review".into(), verdict: "revise".into(), ..Job::default() };
-        assert_eq!(verdict_label(english, &revise), Some(("Needs changes", danger())));
+        let revise = Job {
+            phase: "review".into(),
+            verdict: "revise".into(),
+            ..Job::default()
+        };
+        assert_eq!(
+            verdict_label(english, &revise),
+            Some(("Needs changes", danger()))
+        );
 
         let legacy = Job::default();
         assert_eq!(phase_label(english, &legacy), None);
@@ -2440,7 +2658,10 @@ mod tests {
 
         let english = LanguageId::English;
         let mut state = EngineState {
-            settings: Settings { mode: "auto".into(), ..Settings::default() },
+            settings: Settings {
+                mode: "auto".into(),
+                ..Settings::default()
+            },
             roles: Some(Roles {
                 director: Some("claude".into()),
                 worker: "gemini".into(),
@@ -2460,7 +2681,10 @@ mod tests {
             solo: true,
             reason: String::new(),
         });
-        assert_eq!(short_role_hint(english, &state).as_deref(), Some("Gemini working alone"));
+        assert_eq!(
+            short_role_hint(english, &state).as_deref(),
+            Some("Gemini working alone")
+        );
 
         state.settings.mode = "gemini".into();
         assert_eq!(short_role_hint(english, &state), None);
@@ -2472,19 +2696,33 @@ mod tests {
 
         let state = EngineState {
             agents: vec![
-                Agent { id: "claude".into(), headroom: Some(47.4), ..Agent::default() },
-                Agent { id: "gemini".into(), headroom: None, ..Agent::default() },
+                Agent {
+                    id: "claude".into(),
+                    headroom: Some(47.4),
+                    ..Agent::default()
+                },
+                Agent {
+                    id: "gemini".into(),
+                    headroom: None,
+                    ..Agent::default()
+                },
             ],
             usage: Usage {
                 fresh: true,
                 claude: AgentUsage {
                     headroom: Some(47.0),
-                    session: Some(UsageWindow { used: 30.0, resets_at: 0.0 }),
+                    session: Some(UsageWindow {
+                        used: 30.0,
+                        resets_at: 0.0,
+                    }),
                     weekly: None,
                 },
                 gemini: AgentUsage {
                     headroom: None,
-                    session: Some(UsageWindow { used: 35.2, resets_at: 0.0 }),
+                    session: Some(UsageWindow {
+                        used: 35.2,
+                        resets_at: 0.0,
+                    }),
                     weekly: None,
                 },
             },
@@ -2492,7 +2730,10 @@ mod tests {
         };
         assert_eq!(agent_remaining_percent(&state, "claude"), Some(47));
         assert_eq!(agent_remaining_percent(&state, "gemini"), Some(65));
-        assert_eq!(agent_remaining_percent(&EngineState::default(), "gemini"), None);
+        assert_eq!(
+            agent_remaining_percent(&EngineState::default(), "gemini"),
+            None
+        );
     }
 
     #[test]
@@ -2524,16 +2765,25 @@ mod tests {
             status: "stopped".into(),
             at: 0.0,
         };
-        assert_eq!(history_outcome_label(english, &stopped), ("Stopped", muted()));
+        assert_eq!(
+            history_outcome_label(english, &stopped),
+            ("Stopped", muted())
+        );
         let failed = HistorySummaryLast {
             prompt: "Fail test".into(),
             verdict: String::new(),
             status: "failed".into(),
             at: 0.0,
         };
-        assert_eq!(history_outcome_label(english, &failed), ("Failed", danger()));
+        assert_eq!(
+            history_outcome_label(english, &failed),
+            ("Failed", danger())
+        );
         assert_eq!(truncate_name("short", 10), "short");
-        assert_eq!(truncate_name("Claude-Code-Usage-Monitor-main", 10), "Claude-Co…");
+        assert_eq!(
+            truncate_name("Claude-Code-Usage-Monitor-main", 10),
+            "Claude-Co…"
+        );
     }
 
     #[test]
@@ -2605,7 +2855,9 @@ mod tests {
         assert!(has_past);
         assert_eq!(expanded.len(), 3);
         assert!(matches!(expanded[0], ConversationSection::PastSummary(_)));
-        assert!(matches!(expanded[1], ConversationSection::PastThread(ref jobs) if jobs.len() == 1));
+        assert!(
+            matches!(expanded[1], ConversationSection::PastThread(ref jobs) if jobs.len() == 1)
+        );
         assert!(matches!(expanded[2], ConversationSection::Divider(_)));
 
         // 2) Both past and current (plus a mixed thread whose second job is past=false -> treated as current).
@@ -2624,12 +2876,7 @@ mod tests {
                 file: ".collab/history.jsonl".into(),
                 gitignored: Some(true),
             }),
-            jobs: vec![
-                past_job,
-                mixed_past,
-                mixed_current,
-                current_job.clone(),
-            ],
+            jobs: vec![past_job, mixed_past, mixed_current, current_job.clone()],
             ..EngineState::default()
         };
         let split = split_past_threads(both.threads());
@@ -2641,13 +2888,19 @@ mod tests {
         assert_eq!(collapsed.len(), 4);
         assert!(matches!(collapsed[0], ConversationSection::PastSummary(_)));
         assert!(matches!(collapsed[1], ConversationSection::Divider(_)));
-        assert!(matches!(collapsed[2], ConversationSection::CurrentThread(ref jobs) if jobs[0].id == "j_mix_1"));
-        assert!(matches!(collapsed[3], ConversationSection::CurrentThread(ref jobs) if jobs[0].id == "j_now"));
+        assert!(
+            matches!(collapsed[2], ConversationSection::CurrentThread(ref jobs) if jobs[0].id == "j_mix_1")
+        );
+        assert!(
+            matches!(collapsed[3], ConversationSection::CurrentThread(ref jobs) if jobs[0].id == "j_now")
+        );
 
         let (expanded, _) = plan_conversation(&both, true);
         assert_eq!(expanded.len(), 5);
         assert!(matches!(expanded[0], ConversationSection::PastSummary(_)));
-        assert!(matches!(expanded[1], ConversationSection::PastThread(ref jobs) if jobs[0].id == "j_past"));
+        assert!(
+            matches!(expanded[1], ConversationSection::PastThread(ref jobs) if jobs[0].id == "j_past")
+        );
         assert!(matches!(expanded[2], ConversationSection::Divider(_)));
         assert!(matches!(expanded[3], ConversationSection::CurrentThread(_)));
         assert!(matches!(expanded[4], ConversationSection::CurrentThread(_)));
@@ -2673,9 +2926,18 @@ mod tests {
 
     #[test]
     fn strip_triangle_suffix_removes_missing_glyphs() {
-        assert_eq!(strip_triangle_suffix("Show past history ▾"), "Show past history");
-        assert_eq!(strip_triangle_suffix("Hide past history ▴"), "Hide past history");
-        assert_eq!(strip_triangle_suffix("지난 기록 펼치기 ▾"), "지난 기록 펼치기");
+        assert_eq!(
+            strip_triangle_suffix("Show past history ▾"),
+            "Show past history"
+        );
+        assert_eq!(
+            strip_triangle_suffix("Hide past history ▴"),
+            "Hide past history"
+        );
+        assert_eq!(
+            strip_triangle_suffix("지난 기록 펼치기 ▾"),
+            "지난 기록 펼치기"
+        );
         assert_eq!(strip_triangle_suffix("지난 기록 접기 ▴"), "지난 기록 접기");
     }
 
@@ -2707,10 +2969,8 @@ mod tests {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                gemini_rect =
-                    usage_pill(ui, "gemini", gemini_color(), Some(46), false, "tip").rect;
-                claude_rect =
-                    usage_pill(ui, "claude", claude_color(), Some(35), false, "tip").rect;
+                gemini_rect = usage_pill(ui, "gemini", gemini_color(), Some(46), false, "tip").rect;
+                claude_rect = usage_pill(ui, "claude", claude_color(), Some(35), false, "tip").rect;
             });
         });
         output.textures_delta.clear();

@@ -97,7 +97,7 @@ pub(super) fn choose_folder(owner: isize, title: &str) -> Option<PathBuf> {
             .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
             .ok()?;
         let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
-        let owner = (owner != 0).then(|| HWND(owner as *mut _));
+        let owner = (owner != 0).then_some(HWND(owner as *mut _));
         dialog.Show(owner).ok()?;
         let item = dialog.GetResult().ok()?;
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;

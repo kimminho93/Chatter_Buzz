@@ -6,7 +6,11 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+## [2.25.4] - 2026-11-30
+
 ### Added
+
+- Automatically launch Node.js LTS installation via WinGet (or open the official nodejs.org download page when WinGet is unavailable) when starting the collaboration center without Node.js installed, and detect freshly installed Node.js in standard Windows install directories without requiring an app restart.
 
 - Run formatting, Clippy with warnings denied, tests, a locked release build, and repository checks on every pull request and push to `main`, reporting a single `CI passed` status for branch protection.
 - Check release metadata in CI and locally with `tests/Test-Repository.ps1`: tracked ignored or local-only files, the `Cargo.lock` package version, and `CHANGELOG.md` structure, ordering, links, and agreement with the `Cargo.toml` version. Merged changes accumulate under `[Unreleased]` until a release is prepared.
@@ -1756,4 +1760,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.0...v2.25.1
 [2.25.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.1...v2.25.2
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...HEAD
+[2.25.4]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.25.4
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.4...HEAD

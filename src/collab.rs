@@ -274,6 +274,10 @@ pub enum CollabStatus {
     Connected(Box<EngineState>),
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "loopback-only HTTP client for the local collaboration engine"
+)]
 fn http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
@@ -342,7 +346,11 @@ pub enum ControlError {
 }
 
 /// Send an authenticated request to the running engine.
-pub fn post(path: &str, body: &serde_json::Value, timeout: Duration) -> Result<serde_json::Value, ControlError> {
+pub fn post(
+    path: &str,
+    body: &serde_json::Value,
+    timeout: Duration,
+) -> Result<serde_json::Value, ControlError> {
     let connection = read_connection().ok_or(ControlError::Unreachable)?;
     post_to(&connection, path, body, timeout)
 }
@@ -360,7 +368,10 @@ fn post_to(
         .send_json(body)
         .map_err(|_| ControlError::Unreachable)?;
     let status = response.status().as_u16();
-    let value: serde_json::Value = response.body_mut().read_json().unwrap_or(serde_json::Value::Null);
+    let value: serde_json::Value = response
+        .body_mut()
+        .read_json()
+        .unwrap_or(serde_json::Value::Null);
     if status == 200 {
         return Ok(value);
     }
@@ -391,6 +402,97 @@ pub enum StartError {
     Failed(String),
 }
 
+/// How the Node.js installation flow was started when `node` could not be found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeInstallLaunch {
+    /// Launched `winget install OpenJS.NodeJS.LTS` in a console window.
+    Winget,
+    /// Opened the official Node.js download page in the default browser.
+    Browser,
+}
+
+const NODE_DOWNLOAD_URL: &str = "https://nodejs.org/en/download";
+const NODE_WINGET_ID: &str = "OpenJS.NodeJS.LTS";
+
+fn standard_node_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(var) {
+            candidates.push(PathBuf::from(root).join("nodejs").join("node.exe"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        candidates.push(
+            PathBuf::from(local)
+                .join("Programs")
+                .join("nodejs")
+                .join("node.exe"),
+        );
+    }
+    candidates
+}
+
+fn command_succeeds(program: &str, arg: &str) -> bool {
+    let mut command = std::process::Command::new(program);
+    command
+        .arg(arg)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.status().is_ok_and(|status| status.success())
+}
+
+/// Locate `node` on `PATH` first, then fall back to standard Windows install
+/// folders so a freshly installed Node.js works without restarting the app.
+pub fn find_node_executable() -> Option<PathBuf> {
+    if command_succeeds("node", "--version") {
+        return Some(PathBuf::from("node"));
+    }
+    standard_node_candidates()
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+fn node_winget_install_command() -> String {
+    format!(
+        "winget install --id {NODE_WINGET_ID} --exact --source winget --accept-package-agreements --accept-source-agreements"
+    )
+}
+
+/// Start installing Node.js when it is missing: prefer WinGet in a visible
+/// console window, and fall back to opening the official download page.
+pub fn launch_node_installer() -> Result<NodeInstallLaunch, String> {
+    if command_succeeds("winget", "--version") {
+        let mut command = std::process::Command::new("powershell.exe");
+        command
+            .arg("-NoLogo")
+            .arg("-NoExit")
+            .arg("-Command")
+            .arg(node_winget_install_command());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+            command.creation_flags(CREATE_NEW_CONSOLE);
+        }
+        if command.spawn().is_ok() {
+            return Ok(NodeInstallLaunch::Winget);
+        }
+    }
+
+    if crate::native_interop::open_web_url(None, NODE_DOWNLOAD_URL) {
+        return Ok(NodeInstallLaunch::Browser);
+    }
+
+    Err("Unable to launch Node.js installation.".to_owned())
+}
+
 fn engine_dir() -> PathBuf {
     data_dir().join("engine")
 }
@@ -416,11 +518,15 @@ fn free_port() -> Option<u16> {
 /// Start the engine in the background with no console window. It keeps
 /// running after the dashboard closes; `/api/shutdown` stops it.
 pub fn start_engine() -> Result<(), StartError> {
+    let node = find_node_executable().ok_or(StartError::NodeMissing)?;
     let server = install_engine().map_err(|error| StartError::Failed(error.to_string()))?;
     let port = free_port().ok_or(StartError::NoFreePort)?;
-    let log = std::fs::File::create(data_dir().join("engine.log")).map_err(|error| StartError::Failed(error.to_string()))?;
-    let log_err = log.try_clone().map_err(|error| StartError::Failed(error.to_string()))?;
-    let mut command = std::process::Command::new("node");
+    let log = std::fs::File::create(data_dir().join("engine.log"))
+        .map_err(|error| StartError::Failed(error.to_string()))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|error| StartError::Failed(error.to_string()))?;
+    let mut command = std::process::Command::new(node);
     command
         .arg(&server)
         .env("COLLAB_PORT", port.to_string())
@@ -480,7 +586,11 @@ impl CollabIndicator {
         };
         // Work started outside the center still lights the taskbar: it is real
         // work spending the same quota.
-        let busy = |id: &str| state.agent(id).is_some_and(|agent| agent.busy || agent.external);
+        let busy = |id: &str| {
+            state
+                .agent(id)
+                .is_some_and(|agent| agent.busy || agent.external)
+        };
         let working = state
             .running
             .as_ref()
@@ -521,7 +631,9 @@ impl CollabIndicator {
     /// Seconds the running job has taken so far.
     pub fn elapsed_secs(self, now_unix_ms: f64) -> f64 {
         if self.started_unix_ms > 0.0 && self.running() {
-            ((now_unix_ms - self.started_unix_ms) / 1000.0).max(0.0).floor()
+            ((now_unix_ms - self.started_unix_ms) / 1000.0)
+                .max(0.0)
+                .floor()
         } else {
             0.0
         }
@@ -663,13 +775,19 @@ mod tests {
             r#"{"history": {"summary": null, "file": ".collab/history.jsonl", "gitignored": false}}"#,
         )
         .unwrap();
-        assert_eq!(gitignored_false.history.as_ref().unwrap().gitignored, Some(false));
+        assert_eq!(
+            gitignored_false.history.as_ref().unwrap().gitignored,
+            Some(false)
+        );
 
         let gitignored_true: EngineState = serde_json::from_str(
             r#"{"history": {"summary": null, "file": ".collab/history.jsonl", "gitignored": true}}"#,
         )
         .unwrap();
-        assert_eq!(gitignored_true.history.as_ref().unwrap().gitignored, Some(true));
+        assert_eq!(
+            gitignored_true.history.as_ref().unwrap().gitignored,
+            Some(true)
+        );
 
         let no_history: EngineState = serde_json::from_str(r#"{"history": null}"#).unwrap();
         assert!(no_history.history.is_none());
@@ -697,7 +815,12 @@ mod tests {
         assert_eq!(review.verdict, "pass");
 
         let legacy = state.jobs.iter().find(|job| job.id == "j0").unwrap();
-        assert!(legacy.role.is_empty() && legacy.phase.is_empty() && legacy.round == 0 && legacy.verdict.is_empty());
+        assert!(
+            legacy.role.is_empty()
+                && legacy.phase.is_empty()
+                && legacy.round == 0
+                && legacy.verdict.is_empty()
+        );
 
         let solo: EngineState = serde_json::from_str(
             r#"{"roles": {"director": null, "worker": "gemini", "solo": true, "reason": "Claude 사용 불가 → Gemini 단독"}}"#,
@@ -725,8 +848,17 @@ mod tests {
 
         // Multi-step thread is ordered by `at`, and the live running copy wins over the stale history copy.
         let j1_jobs = &threads[2].1;
-        assert_eq!(j1_jobs.iter().map(|job| job.id.as_str()).collect::<Vec<_>>(), ["j1", "j2"]);
-        assert_eq!(j1_jobs[1].status, "running", "the live copy wins over the stale history line");
+        assert_eq!(
+            j1_jobs
+                .iter()
+                .map(|job| job.id.as_str())
+                .collect::<Vec<_>>(),
+            ["j1", "j2"]
+        );
+        assert_eq!(
+            j1_jobs[1].status, "running",
+            "the live copy wins over the stale history line"
+        );
 
         // Queued job is included in its own thread.
         assert_eq!(threads[3].1.len(), 1);
@@ -765,7 +897,8 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(running_wins)));
+        let indicator =
+            CollabIndicator::from_status(&CollabStatus::Connected(Box::new(running_wins)));
         assert_eq!(indicator.working, Some("claude"));
         assert!(indicator.running());
 
@@ -793,12 +926,13 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let indicator = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(external_only)));
+        let indicator =
+            CollabIndicator::from_status(&CollabStatus::Connected(Box::new(external_only)));
         assert_eq!(indicator.working, Some("antigravity"));
         assert!(indicator.running());
 
         // Connected with nobody working is idle.
-        let idle = CollabIndicator::from_status(&CollabStatus::Connected(Box::new(EngineState::default())));
+        let idle = CollabIndicator::from_status(&CollabStatus::Connected(Box::default()));
         assert!(idle.connected);
         assert_eq!(idle.working, None);
         assert!(!idle.running());
@@ -832,7 +966,11 @@ mod tests {
     fn connection_file_parsing() {
         assert_eq!(
             parse_connection("\u{feff}{\"version\":1,\"port\":8787,\"token\":\"ab\",\"pid\":4}"),
-            Some(Connection { port: 8787, token: "ab".into(), pid: 4 })
+            Some(Connection {
+                port: 8787,
+                token: "ab".into(),
+                pid: 4
+            })
         );
         assert_eq!(parse_connection("{\"port\":0,\"token\":\"ab\"}"), None);
         assert_eq!(parse_connection("not json"), None);
@@ -842,7 +980,11 @@ mod tests {
     /// the same calls the dashboard buttons make. Skipped when Node.js is missing.
     #[test]
     fn dashboard_controls_work_against_a_real_engine() {
-        if std::process::Command::new("node").arg("--version").output().is_err() {
+        if std::process::Command::new("node")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
             eprintln!("node not found; skipping");
             return;
         }
@@ -877,20 +1019,51 @@ mod tests {
         let timeout = Duration::from_secs(5);
 
         // Mode and model changes, as the segmented control and model picker send them.
-        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "mode": "gemini" }), timeout).unwrap();
+        let saved = post_to(
+            &connection,
+            "/api/settings",
+            &serde_json::json!({ "mode": "gemini" }),
+            timeout,
+        )
+        .unwrap();
         assert_eq!(saved["mode"], "gemini");
-        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "models": { "claude": "claude-haiku-5-5" } }), timeout).unwrap();
+        let saved = post_to(
+            &connection,
+            "/api/settings",
+            &serde_json::json!({ "models": { "claude": "claude-haiku-5-5" } }),
+            timeout,
+        )
+        .unwrap();
         assert_eq!(saved["models"]["claude"], "claude-haiku-5-5");
         // Folder picker result.
         let folder = workspace.display().to_string();
-        let saved = post_to(&connection, "/api/settings", &serde_json::json!({ "workspace": folder }), timeout).unwrap();
-        assert!(saved["workspace"].as_str().is_some_and(|path| !path.is_empty()));
+        let saved = post_to(
+            &connection,
+            "/api/settings",
+            &serde_json::json!({ "workspace": folder }),
+            timeout,
+        )
+        .unwrap();
+        assert!(saved["workspace"]
+            .as_str()
+            .is_some_and(|path| !path.is_empty()));
         // A refused change comes back with the engine's own reason.
-        let refused = post_to(&connection, "/api/settings", &serde_json::json!({ "workspace": "relative" }), timeout);
+        let refused = post_to(
+            &connection,
+            "/api/settings",
+            &serde_json::json!({ "workspace": "relative" }),
+            timeout,
+        );
         assert!(matches!(refused, Err(ControlError::Rejected(reason)) if !reason.is_empty()));
         // A request without the token is refused by the engine.
-        let stranger = Connection { token: "0".repeat(32), ..connection.clone() };
-        assert!(matches!(post_to(&stranger, "/api/stop", &serde_json::json!({}), timeout), Err(ControlError::Rejected(_))));
+        let stranger = Connection {
+            token: "0".repeat(32),
+            ..connection.clone()
+        };
+        assert!(matches!(
+            post_to(&stranger, "/api/stop", &serde_json::json!({}), timeout),
+            Err(ControlError::Rejected(_))
+        ));
         // The state reflects the changes.
         let state = fetch_state(&connection, timeout).expect("state");
         assert_eq!(state.settings.mode, "gemini");
@@ -900,7 +1073,13 @@ mod tests {
         let stopped = post_to(&connection, "/api/stop", &serde_json::json!({}), timeout).unwrap();
         assert_eq!(stopped["stopped"], false);
         // Turn off removes the connection file.
-        post_to(&connection, "/api/shutdown", &serde_json::json!({}), timeout).unwrap();
+        post_to(
+            &connection,
+            "/api/shutdown",
+            &serde_json::json!({}),
+            timeout,
+        )
+        .unwrap();
         for _ in 0..50 {
             if !data.join("connection.json").exists() {
                 break;
@@ -916,8 +1095,25 @@ mod tests {
     fn unreachable_engine_is_reported_without_blocking() {
         // Port 9 (discard) on loopback is closed on a normal machine.
         let started = std::time::Instant::now();
-        let connection = Connection { port: 9, token: String::new(), pid: 0 };
+        let connection = Connection {
+            port: 9,
+            token: String::new(),
+            pid: 0,
+        };
         assert!(fetch_state(&connection, Duration::from_millis(300)).is_none());
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn node_installer_targets_lts_package_and_standard_windows_paths() {
+        let command = node_winget_install_command();
+        assert!(command.contains("OpenJS.NodeJS.LTS"));
+        assert!(command.contains("--accept-package-agreements"));
+        assert!(command.contains("--accept-source-agreements"));
+
+        let candidates = standard_node_candidates();
+        assert!(candidates
+            .iter()
+            .any(|path| path.ends_with("nodejs\\node.exe")));
     }
 }

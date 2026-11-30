@@ -4383,7 +4383,8 @@ fn collab_working_and_idle_values_reflect_active_provider_and_off_state() {
         );
     }
 
-    let off = DataContext::from_usage_with_runtime(None, &Canvas::default(), ThemeRuntime::default());
+    let off =
+        DataContext::from_usage_with_runtime(None, &Canvas::default(), ThemeRuntime::default());
     assert_eq!(off.get("collab.connected"), Some(0.0));
     assert_eq!(off.get("collab.running"), Some(0.0));
     assert_eq!(off.get("collab.idle"), Some(0.0));
