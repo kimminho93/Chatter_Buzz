@@ -216,32 +216,40 @@ fn verified_monitor(path: &str) -> bool {
             .chunks_exact(2)
             .any(|pair| {
                 [
-                    ("CompanyName", "Code Zeno Pty Ltd"),
-                    ("ProductName", "Claude Code Usage Monitor"),
+                    [
+                        ("CompanyName", "kimminho93"),
+                        ("ProductName", "Chatter_Buzz"),
+                    ],
+                    [
+                        ("CompanyName", "Code Zeno Pty Ltd"),
+                        ("ProductName", "Claude Code Usage Monitor"),
+                    ],
                 ]
                 .into_iter()
-                .all(|(name, expected)| {
-                    let query = wide(&format!(
-                        r"\StringFileInfo\{:04x}{:04x}\{name}",
-                        pair[0], pair[1]
-                    ));
-                    let mut value = std::ptr::null_mut();
-                    let mut chars = 0;
-                    VerQueryValueW(
-                        data.as_ptr().cast(),
-                        PCWSTR(query.as_ptr()),
-                        &mut value,
-                        &mut chars,
-                    )
-                    .as_bool()
-                        && !value.is_null()
-                        && chars > 0
-                        && chars as usize <= data.len() * 2
-                        && String::from_utf16(std::slice::from_raw_parts(
-                            value.cast::<u16>(),
-                            chars as usize,
-                        ))
-                        .is_ok_and(|text| text.trim_end_matches('\0') == expected)
+                .any(|identity| {
+                    identity.into_iter().all(|(name, expected)| {
+                        let query = wide(&format!(
+                            r"\StringFileInfo\{:04x}{:04x}\{name}",
+                            pair[0], pair[1]
+                        ));
+                        let mut value = std::ptr::null_mut();
+                        let mut chars = 0;
+                        VerQueryValueW(
+                            data.as_ptr().cast(),
+                            PCWSTR(query.as_ptr()),
+                            &mut value,
+                            &mut chars,
+                        )
+                        .as_bool()
+                            && !value.is_null()
+                            && chars > 0
+                            && chars as usize <= data.len() * 2
+                            && String::from_utf16(std::slice::from_raw_parts(
+                                value.cast::<u16>(),
+                                chars as usize,
+                            ))
+                            .is_ok_and(|text| text.trim_end_matches('\0') == expected)
+                    })
                 })
             })
     }
