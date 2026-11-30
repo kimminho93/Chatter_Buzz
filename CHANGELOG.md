@@ -6,6 +6,26 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- Add a Single AI page that sends a request straight to Claude or Gemini, next to the Collaboration page. Each page shows only its own conversations.
+- Let the Collaboration page pin the worker (Auto, Claude works, Gemini works); the pinned AI works and the other one directs, and the request shows the pinned worker.
+- Ship Classic Clear as a built-in theme, selectable in Settings, so the collaboration worker slot appears without copying a theme file.
+- Follow the providers enabled in the widget settings in the collaboration center: only enabled AIs are listed, and providers that cannot run collaboration are refused with a message.
+
+### Changed
+
+- Keep only Collaboration, Single AI and Settings in the dashboard menu. Theme Studio, Context Menus, Assets and Diagnostics open from a new Customize & tools section in Settings and show a back-to-settings button.
+- Point the repository link, README downloads and update checks at this repository's GitHub Releases.
+- Restart a collaboration center left running by an older version when it is idle, and show a notice while it is busy, so engine fixes take effect without a manual restart.
+
+### Fixed
+
+- Fix "Gemini works" being ignored when an older collaboration center was still running.
+- Fix a large blank area under Claude's replies in the conversation log: changed-file chips now wrap, long paths are shortened, and only six chips show until the card is expanded.
+- Stop showing the full command line, including the prompt, when a run is stopped or fails without output.
+- Restore handing a task to the other AI with `@claude` or `@gemini` in a reply.
+
 ## [2.25.4] - 2026-11-30
 
 ### Added
