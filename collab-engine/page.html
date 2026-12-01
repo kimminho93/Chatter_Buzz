@@ -25,7 +25,7 @@ main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:14
 .card h2 small{font-weight:500;color:var(--mute);font-size:12px}
 .chat{display:flex;flex-direction:column;min-height:0}
 .log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px 8px;min-height:240px}
-.msg{max-width:92%;border-radius:14px;padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+.msg{max-width:92%;border-radius:14px;padding:10px 12px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}
 .msg.user{align-self:flex-end;background:var(--ink);color:var(--card)}
 .msg.claude{align-self:flex-start;background:var(--violet-bg)}
 .msg.gemini{align-self:flex-start;background:var(--blue-bg)}
@@ -53,7 +53,7 @@ label.chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:va
 ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line);font-size:13px}li:first-child{border-top:0}
 li .t{color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
 a{color:var(--blue);text-decoration:none;word-break:break-all}a:hover{text-decoration:underline}
-pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12.5px/1.6 ui-monospace,Consolas,monospace;background:var(--bg);border-radius:12px;padding:10px;max-height:260px;overflow:auto}
+pre{margin:0;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;font:12.5px/1.6 ui-monospace,Consolas,monospace;background:var(--bg);border-radius:12px;padding:10px;max-height:260px;overflow:auto}
 .empty{color:var(--mute);font-size:13px}
 details>summary{cursor:pointer;font-weight:700;font-size:14px;list-style:none}details>summary::-webkit-details-marker{display:none}
 details>summary::before{content:'›';display:inline-block;margin-right:6px;transition:transform .15s}details[open]>summary::before{transform:rotate(90deg)}

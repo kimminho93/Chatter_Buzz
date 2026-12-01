@@ -775,7 +775,24 @@ function parseResult(agent, stdout, stderr, err) {
     r.usage = { input: g.input_tokens || 0, output: (g.output_tokens || 0) + (g.thinking_tokens || 0), cacheWrite: 0, cacheRead: g.cache_read_tokens || 0 };
     r.session = j.conversation_id || '';
     r.reply = j.response || '';
-    r.ok = j.status === 'SUCCESS' && !!r.reply;
+    if (j.status === 'SUCCESS') {
+      if (String(r.reply || '').trim()) {
+        r.ok = true;
+      } else {
+        r.ok = false;
+        r.problem = '빈 응답';
+        r.transient = true;
+        r.reply = '(Gemini가 최종 답 없이 끝났어요 — 하위 에이전트 결과만 넘기고 종료했을 수 있음)' + (raw ? '\n' + short(raw, 800) : '');
+      }
+    } else {
+      r.ok = false;
+      r.problem = 'Gemini 상태: ' + j.status;
+      r.transient = true;
+      if (j.error) r.reply = String(j.error.message || (typeof j.error === 'string' ? j.error : JSON.stringify(j.error)));
+    }
+    var gCheck = r.reply || raw;
+    if (/not logged in|\/login/i.test(gCheck) && !r.ok) { r.problem = '로그인 필요'; r.transient = false; }
+    else if (/usage limit|rate limit|quota|limit reached|too many requests|429/i.test(gCheck) && !r.ok) { r.problem = '사용 한도'; r.transient = false; }
   } else if (agent === 'codex') {
     var evLines = String(stdout || '').split(/\r?\n/).filter(function (l) { return /^\s*\{/.test(l); });
     var foundEvent = false;
@@ -959,7 +976,7 @@ function pump() {
           threadRoles[job.thread].sessions[agent] = r.session;
         }
       }
-      if (r.problem) setProblem(agent, r.problem);
+      if (r.problem && !r.transient) setProblem(agent, r.problem);
       else if (r.ok) setProblem(agent, '');
       // 이전 세션 ID가 만료·거부되어 실패한 경우에만 한 번 새 세션으로 자동 폴백한다.
       if ((job.cont || job.sessionId) && !job.sessionFallbackTried && !job.stopped && isSessionError(agent, r, err)) {
@@ -978,7 +995,9 @@ function pump() {
         return attempt(fallbackAgent);
       }
       if (r.ok && job.soloAuto) lastSoloAutoAgent = agent;
-      job.reply = r.reply; job.status = job.stopped ? 'stopped' : r.ok ? 'done' : 'failed';
+      job.reply = r.reply;
+      if (!r.ok) job.raw = short(r.raw, 2000);
+      job.status = job.stopped ? 'stopped' : r.ok ? 'done' : 'failed';
       job.error = r.ok ? '' : job.stopped ? '사용자가 멈춤' : (r.problem || '실패');
       var after = gitStatus(job.workspace);
       var statusDiff = after.filter(function (l) { return before.indexOf(l) < 0; }).map(function (l) { return l.slice(3); });
