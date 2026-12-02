@@ -1071,6 +1071,7 @@ pub(super) fn toggle_taskbar_lock(hwnd: HWND) {
     };
     save_state_settings();
     if enabled {
+        dock_floating_widget(hwnd);
         redock_locked_widget(hwnd);
     }
     diagnose::log(format!("taskbar lock toggled: {enabled}"));
@@ -3489,6 +3490,7 @@ fn reload_external_settings(hwnd: HWND) {
     let theme_path = settings.active_theme_path.as_ref().map(PathBuf::from);
     let providers_changed;
     let lock_enabled;
+    let lock_turned_on;
     let antigravity_changed;
     let dual_mode;
     {
@@ -3528,6 +3530,7 @@ fn reload_external_settings(hwnd: HWND) {
             settings.tray_offset,
         );
         state.floating_card_opacity = settings.floating_card_opacity;
+        lock_turned_on = settings.lock_taskbar && !state.lock_taskbar;
         state.lock_taskbar = settings.lock_taskbar;
         lock_enabled = state.lock_taskbar;
         apply_language_to_state(state, language_override);
@@ -3539,6 +3542,9 @@ fn reload_external_settings(hwnd: HWND) {
         set_controller_timer(Some(hwnd), TIMER_POLL, settings.poll_interval_ms, None);
     }
     let _ = apply_custom_theme(hwnd, settings.custom_theme_enabled, theme_path, None);
+    if lock_turned_on {
+        dock_floating_widget(hwnd);
+    }
     if lock_enabled {
         // apply_custom_theme leaves the window as a popup; re-embed a
         // previously ejected widget so the lock takes effect at once.
@@ -3580,6 +3586,103 @@ fn clear_locked_auto_ejection(state: &mut AppState) -> bool {
     }
     clear_auto_ejection(state);
     true
+}
+
+/// Save a taskbar placement for the widget and embed it there. `slot` is the
+/// free gap to use; without one the widget goes next to the notification area.
+fn dock_widget_in_taskbar(
+    hwnd: HWND,
+    taskbars: &[native_interop::TaskbarWindow],
+    taskbar_index: usize,
+    slot: Option<RECT>,
+    widget: RECT,
+) -> bool {
+    let Some(taskbar) = taskbars.get(taskbar_index) else {
+        return false;
+    };
+    let displays = native_interop::find_monitors();
+    let Some(handle) = native_interop::monitor_for_taskbar(taskbars, &displays, taskbar.hwnd)
+    else {
+        return false;
+    };
+    let Some(monitor_index) = positioning::monitor_index_for_handle(&displays, handle) else {
+        return false;
+    };
+    let tray = native_interop::find_child_window(taskbar.hwnd, "TrayNotifyWnd")
+        .and_then(native_interop::get_window_rect_safe);
+    let (screen_x, screen_y, tray_offset) = slot.map_or((0, 0, 0), |slot| {
+        positioning::dock_offsets(taskbar.rect, tray, slot, widget)
+    });
+    if let Some(state) = lock_state().as_mut() {
+        state.embedded = true;
+        state.is_snapped = false;
+        state.taskbar_index = taskbar_index;
+        clear_auto_ejection(state);
+        state.tray_offset = tray_offset;
+        state.placement_override = Some(PlacementOverride {
+            nest: "taskbar".into(),
+            monitor_index,
+            monitor_device: native_interop::monitor_device_name(handle),
+            screen_x,
+            screen_y,
+            tray_offset,
+            floating_host: None,
+        });
+    }
+    save_state_settings();
+    native_interop::embed_as_child(hwnd, taskbar.hwnd);
+    position_at_taskbar();
+    render_layered();
+    true
+}
+
+/// Turning the lock on is a request to keep the widget in the taskbar, so a
+/// widget that was dropped as floating is docked first. Only the off-to-on
+/// change does this; a saved floating placement is otherwise left alone.
+fn dock_floating_widget(hwnd: HWND) {
+    let frame = {
+        let state = lock_state();
+        let Some(state) = state.as_ref().filter(|state| has_floating_placement(state)) else {
+            return;
+        };
+        widget_frame_for_state(state, None)
+    };
+    let Some(window) = native_interop::get_window_rect_safe(hwnd) else {
+        return;
+    };
+    let widget = frame.content_rect(POINT {
+        x: window.left,
+        y: window.top,
+    });
+    let taskbars = native_interop::find_taskbars();
+    let displays = native_interop::find_monitors();
+    let centre = POINT {
+        x: (widget.left + widget.right) / 2,
+        y: (widget.top + widget.bottom) / 2,
+    };
+    let (_, display) = positioning::monitor_for_point(&displays, centre);
+    let nearest = native_interop::taskbar_for_monitor(&taskbars, &displays, display.handle)
+        .map(|taskbar| taskbar.hwnd);
+    let Some(index) = taskbars
+        .iter()
+        .position(|taskbar| Some(taskbar.hwnd) == nearest)
+        .or_else(|| taskbars.iter().position(|taskbar| taskbar.primary))
+    else {
+        return;
+    };
+    let slot =
+        positioning::taskbar_free_dock_slot(taskbars[index].hwnd, taskbars[index].rect, widget);
+    let docked = dock_widget_in_taskbar(hwnd, &taskbars, index, slot, widget);
+    diagnose::log(format!(
+        "taskbar lock enabled: docked floating widget={docked}"
+    ));
+}
+
+fn has_floating_placement(state: &AppState) -> bool {
+    state
+        .placement_override
+        .as_ref()
+        .is_some_and(|placement| placement.nest == "floating")
 }
 
 /// Restore a locked taskbar widget after auto-ejection. Intentional floating,

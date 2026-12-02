@@ -474,78 +474,22 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         free_dock_slot,
                         released.snapped,
                     ) {
-                        Some((idx, tb, free_dock_slot))
+                        Some((idx, free_dock_slot))
                     } else {
                         None
                     }
                 });
 
-                if let Some((target_idx, taskbar, free_dock_slot)) = target_dock {
-                    let displays = native_interop::find_monitors();
-                    let Some(handle) =
-                        native_interop::monitor_for_taskbar(&taskbars, &displays, taskbar.hwnd)
-                    else {
+                if let Some((target_idx, free_dock_slot)) = target_dock {
+                    if !dock_widget_in_taskbar(
+                        hwnd,
+                        &taskbars,
+                        target_idx,
+                        Some(free_dock_slot),
+                        widget_rect,
+                    ) {
                         render_layered();
-                        return LRESULT(0);
-                    };
-                    let Some(monitor_index) =
-                        positioning::monitor_index_for_handle(&displays, handle)
-                    else {
-                        render_layered();
-                        return LRESULT(0);
-                    };
-                    let tray = native_interop::find_child_window(taskbar.hwnd, "TrayNotifyWnd")
-                        .and_then(native_interop::get_window_rect_safe);
-                    let reference = positioning::system_tray_reference(taskbar.rect, tray);
-                    const TRAY_SNAP_THRESHOLD: i32 = 8;
-                    let (screen_x, screen_y, tray_offset) =
-                        if native_interop::is_taskbar_horizontal(taskbar.rect) {
-                            let left = widget_rect
-                                .left
-                                .clamp(free_dock_slot.left, free_dock_slot.right - widget_w);
-                            let tray_dist = (reference.left - left - widget_w).max(0);
-                            if tray_dist <= TRAY_SNAP_THRESHOLD {
-                                (0, 0, 0)
-                            } else {
-                                ((left - taskbar.rect.left).max(1), 0, tray_dist)
-                            }
-                        } else {
-                            let top = widget_rect
-                                .top
-                                .clamp(free_dock_slot.top, free_dock_slot.bottom - widget_h);
-                            let tray_dist = (reference.top - top - widget_h).max(0);
-                            if tray_dist <= TRAY_SNAP_THRESHOLD {
-                                (0, 0, 0)
-                            } else {
-                                (0, (top - taskbar.rect.top).max(1), tray_dist)
-                            }
-                        };
-                    {
-                        let mut state = lock_state();
-                        if let Some(s) = state.as_mut() {
-                            s.embedded = true;
-                            s.is_snapped = false;
-                            s.taskbar_index = target_idx;
-                            s.auto_ejected = false;
-                            s.auto_ejected_for_capacity = false;
-                            s.auto_ejected_origin = None;
-                            s.auto_ejected_host = None;
-                            s.tray_offset = tray_offset;
-                            s.placement_override = Some(PlacementOverride {
-                                nest: "taskbar".into(),
-                                monitor_index,
-                                monitor_device: native_interop::monitor_device_name(handle),
-                                screen_x,
-                                screen_y,
-                                tray_offset,
-                                floating_host: None,
-                            });
-                        }
                     }
-                    save_state_settings();
-                    native_interop::embed_as_child(hwnd, taskbar.hwnd);
-                    position_at_taskbar();
-                    render_layered();
                 } else {
                     // Locked widgets cannot be dropped as floating: return them
                     // to the bar so they can only be moved along it.

@@ -1176,6 +1176,37 @@ pub(super) fn taskbar_free_dock_slot(
         })
 }
 
+/// Saved `(screen_x, screen_y, tray_offset)` for a widget docked in `slot`,
+/// as close as possible to where it is now. All zero means "next to the tray".
+pub(super) fn dock_offsets(
+    taskbar: RECT,
+    tray: Option<RECT>,
+    slot: RECT,
+    widget: RECT,
+) -> (i32, i32, i32) {
+    const TRAY_SNAP_THRESHOLD: i32 = 8;
+    let reference = system_tray_reference(taskbar, tray);
+    let width = widget.right - widget.left;
+    let height = widget.bottom - widget.top;
+    if native_interop::is_taskbar_horizontal(taskbar) {
+        let left = widget.left.clamp(slot.left, slot.right - width);
+        let tray_dist = (reference.left - left - width).max(0);
+        if tray_dist <= TRAY_SNAP_THRESHOLD {
+            (0, 0, 0)
+        } else {
+            ((left - taskbar.left).max(1), 0, tray_dist)
+        }
+    } else {
+        let top = widget.top.clamp(slot.top, slot.bottom - height);
+        let tray_dist = (reference.top - top - height).max(0);
+        if tray_dist <= TRAY_SNAP_THRESHOLD {
+            (0, 0, 0)
+        } else {
+            (0, (top - taskbar.top).max(1), tray_dist)
+        }
+    }
+}
+
 #[cfg(test)]
 mod resolve_saved_monitor_tests {
     use super::resolve_saved_monitor_in;

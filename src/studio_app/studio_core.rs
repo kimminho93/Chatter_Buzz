@@ -218,11 +218,22 @@ impl StudioApp {
         self.synced_taskbar_lock = persisted_lock;
     }
 
+    /// Write the dashboard's settings. The monitor owns the widget position,
+    /// so keep the saved one instead of the copy read when the dashboard opened.
+    fn write_settings(&mut self) -> Result<(), String> {
+        let persisted = app_settings::load_settings();
+        self.settings.placement_override = persisted.placement_override;
+        self.settings.tray_offset = persisted.tray_offset;
+        self.settings.taskbar_index = persisted.taskbar_index;
+        self.settings.legacy_placement_pending = persisted.legacy_placement_pending;
+        app_settings::save_settings(&self.settings)
+    }
+
     pub(super) fn save_settings(&mut self) {
         let persisted = app_settings::load_settings();
         self.sync_poll_interval(persisted.poll_interval_ms);
         self.sync_taskbar_lock(persisted.lock_taskbar);
-        match app_settings::save_settings(&self.settings) {
+        match self.write_settings() {
             Ok(()) => {
                 self.synced_poll_interval_ms = self.settings.poll_interval_ms;
                 self.synced_taskbar_lock = self.settings.lock_taskbar;
@@ -264,7 +275,7 @@ impl StudioApp {
         self.settings.active_theme_path = Some(path.to_string_lossy().into_owned());
         self.settings.custom_theme_enabled = true;
         self.dirty = false;
-        if let Err(error) = app_settings::save_settings(&self.settings) {
+        if let Err(error) = self.write_settings() {
             self.theme_error = Some(format!(
                 "{}: {error}",
                 language.text("The theme was saved, but it could not be activated")
@@ -307,7 +318,7 @@ impl StudioApp {
         self.preview_mouse_overrides.clear();
         self.preview_hover_target = None;
         self.preview_pending_click = None;
-        if let Err(error) = app_settings::save_settings(&self.settings) {
+        if let Err(error) = self.write_settings() {
             self.theme_error = Some(format!(
                 "{}: {error}",
                 language.text("The theme could not be activated")
@@ -740,7 +751,7 @@ impl StudioApp {
         self.preview_hover_target = None;
         self.preview_pending_click = None;
         self.reset_history();
-        if let Err(error) = app_settings::save_settings(&self.settings) {
+        if let Err(error) = self.write_settings() {
             self.theme_error = Some(format!(
                 "The Classic theme was restored, but it could not be activated: {error}"
             ));

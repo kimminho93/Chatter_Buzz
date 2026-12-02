@@ -307,6 +307,48 @@ fn taskbar_lock_leaves_intentional_floating_placement_unchanged() {
 }
 
 #[test]
+fn only_a_saved_floating_placement_is_docked_when_the_lock_turns_on() {
+    let mut state = state_for(ThemeDocument::starter(), placement("floating"));
+    assert!(has_floating_placement(&state));
+    state.placement_override = Some(placement("taskbar"));
+    assert!(!has_floating_placement(&state));
+    state.placement_override = None;
+    assert!(!has_floating_placement(&state));
+}
+
+#[test]
+fn docking_keeps_the_widget_near_its_position_inside_the_free_slot() {
+    let rect = |left, top, right, bottom| RECT {
+        left,
+        top,
+        right,
+        bottom,
+    };
+    let bar = rect(0, 1728, 2880, 1800);
+    let tray = Some(rect(2400, 1728, 2880, 1800));
+    let slot = rect(0, 1728, 900, 1800);
+    // Already over the gap: keep x. Too far right: move back into the gap.
+    assert_eq!(
+        positioning::dock_offsets(bar, tray, slot, rect(185, 1731, 785, 1800)),
+        (185, 0, 1615)
+    );
+    assert_eq!(
+        positioning::dock_offsets(bar, tray, slot, rect(1500, 400, 2100, 469)),
+        (300, 0, 1500)
+    );
+    // Touching the notification area uses the plain tray placement.
+    assert_eq!(
+        positioning::dock_offsets(
+            bar,
+            tray,
+            rect(1700, 1728, 2400, 1800),
+            rect(1795, 1731, 2395, 1800)
+        ),
+        (0, 0, 0)
+    );
+}
+
+#[test]
 fn floating_layout_survives_restart_repeated_drags_and_auto_ejection() {
     let mut theme = ThemeDocument::starter();
     theme.surfaces[0].height = theme_engine::Expression("host.height".into());

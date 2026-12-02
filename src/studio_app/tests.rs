@@ -861,6 +861,30 @@ fn menu_taskbar_lock_survives_unrelated_dashboard_edits() {
 }
 
 #[test]
+fn dashboard_saves_keep_the_latest_widget_position() {
+    let placement = |nest: &str, screen_x| app_settings::PlacementOverride {
+        nest: nest.into(),
+        monitor_index: 0,
+        monitor_device: None,
+        screen_x,
+        screen_y: 0,
+        tray_offset: 0,
+        floating_host: None,
+    };
+    let mut app = app_with_surfaces(vec![root("main")]);
+    // The dashboard opened while the widget was floating; it was docked since.
+    app.settings.placement_override = Some(placement("floating", 10));
+    let mut persisted = SettingsFile::default();
+    persisted.placement_override = Some(placement("taskbar", 640));
+    app_settings::save_settings(&persisted).unwrap();
+    app.settings.usage_countdown = true;
+    app.save_settings();
+    let saved = app_settings::load_settings();
+    assert!(saved.usage_countdown);
+    assert_eq!(saved.placement_override, persisted.placement_override);
+}
+
+#[test]
 fn local_taskbar_lock_edits_survive_sync_before_save() {
     let mut app = app_with_surfaces(vec![root("main")]);
     for saved in [false, true] {
