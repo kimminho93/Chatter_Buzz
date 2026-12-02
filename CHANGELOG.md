@@ -18,6 +18,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 - Stop the dashboard from moving the widget back to an earlier position when any setting is saved or a theme is activated.
 - Translate the taskbar lock setting into Korean.
+- Report a Gemini collaboration run that ends without an answer as a temporary failure with a clear message, instead of marking Gemini unavailable for 10 minutes.
 
 ## [2.26.0] - 2026-11-30
 
