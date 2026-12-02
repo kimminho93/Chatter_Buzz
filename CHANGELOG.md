@@ -6,6 +6,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+## [2.27.0] - 2026-12-02
+
 ### Added
 
 - Add the Slim built-in theme: each provider's 5-hour and 7-day percentage over a thin bar, about a third of the Classic Clear width. Values turn red from 80% used, reset times stay in the tooltip, and the collaboration worker appears only while an AI is working.
@@ -1798,4 +1800,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.25.4]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.25.4
 [2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.4...v2.26.0
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...HEAD
+[2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...HEAD
