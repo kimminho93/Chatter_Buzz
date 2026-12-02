@@ -43,6 +43,7 @@ fn build_themes() {
     for name in [
         "classic-usage-widget.json",
         "classic-clear.json",
+        "slim.json",
         "compact-fluent-quad.json",
         "classic-vertical.json",
         "stacked-rows.json",

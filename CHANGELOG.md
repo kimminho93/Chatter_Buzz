@@ -6,6 +6,19 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- Add the Slim built-in theme: each provider's 5-hour and 7-day percentage over a thin bar, about a third of the Classic Clear width. Values turn red from 80% used, reset times stay in the tooltip, and the collaboration worker appears only while an AI is working.
+
+### Changed
+
+- Turning on Lock in taskbar now docks a widget that was left floating, instead of having no effect until it is dragged back.
+
+### Fixed
+
+- Stop the dashboard from moving the widget back to an earlier position when any setting is saved or a theme is activated.
+- Translate the taskbar lock setting into Korean.
+
 ## [2.26.0] - 2026-11-30
 
 ### Added

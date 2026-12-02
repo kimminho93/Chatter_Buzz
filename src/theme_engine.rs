@@ -21,6 +21,7 @@ use crate::providers::{ProviderId, ProviderSet, PROVIDER_DESCRIPTORS};
 pub const THEME_SCHEMA_VERSION: u32 = 1;
 pub const CLASSIC_THEME_ID: &str = "classic-usage-widget";
 pub const CLASSIC_CLEAR_THEME_ID: &str = "classic-clear";
+pub const SLIM_THEME_ID: &str = "slim";
 pub const COMPACT_FLUENT_QUAD_THEME_ID: &str = "compact-fluent-quad";
 pub const CLASSIC_VERTICAL_THEME_ID: &str = "classic-vertical";
 pub const STACKED_ROWS_THEME_ID: &str = "stacked-rows";
@@ -34,6 +35,10 @@ const BUILTIN_THEME_SOURCES: &[(&str, &str)] = &[
     (
         CLASSIC_CLEAR_THEME_ID,
         include_str!(concat!(env!("OUT_DIR"), "/classic-clear.json")),
+    ),
+    (
+        SLIM_THEME_ID,
+        include_str!(concat!(env!("OUT_DIR"), "/slim.json")),
     ),
     (
         COMPACT_FLUENT_QUAD_THEME_ID,

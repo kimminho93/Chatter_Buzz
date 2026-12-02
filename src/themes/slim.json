@@ -1,0 +1,3170 @@
+{
+  "schema_version": 1,
+  "id": "slim",
+  "name": "Slim",
+  "surfaces": [
+    {
+      "id": "main",
+      "name": "Slim taskbar widget",
+      "tooltip": "usage_summary",
+      "placement": {
+        "reference": {
+          "region": "system_tray",
+          "display": 0
+        },
+        "nest": "taskbar",
+        "horizontal": "left",
+        "vertical": "bottom",
+        "surface_horizontal": "right",
+        "surface_vertical": "bottom",
+        "offset_x": 0,
+        "offset_y": 0
+      },
+      "width": "38 + (max(1, providers.count) + (providers.claude.enabled && claude.model.fable.available)) * 44 + collab.running * 30",
+      "height": "46",
+      "mouse_events": {
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "children": [
+        {
+          "id": "worker-cursor",
+          "name": "Working AI cursor",
+          "render": "collab.working.cursor",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F533",
+              "light_color": "#1A1A1A33"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-cursor",
+          "name": "Working AI logo cursor",
+          "render": "collab.working.cursor",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "cursor",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1A1A1AFF"
+            }
+          }
+        },
+        {
+          "id": "worker-claude",
+          "name": "Working AI claude",
+          "render": "collab.working.claude",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#D9775733",
+              "light_color": "#D9775733"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-claude",
+          "name": "Working AI logo claude",
+          "render": "collab.working.claude",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "claude",
+            "color": {
+              "color": "#D97757FF",
+              "light_color": "#D97757FF"
+            }
+          }
+        },
+        {
+          "id": "worker-codex",
+          "name": "Working AI codex",
+          "render": "collab.working.codex",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#F5F5F533",
+              "light_color": "#1F1F1F33"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-codex",
+          "name": "Working AI logo codex",
+          "render": "collab.working.codex",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "codex",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            }
+          }
+        },
+        {
+          "id": "worker-antigravity",
+          "name": "Working AI antigravity",
+          "render": "collab.working.antigravity",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4285F433",
+              "light_color": "#4285F433"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-antigravity",
+          "name": "Working AI logo antigravity",
+          "render": "collab.working.antigravity",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "antigravity",
+            "color": {
+              "color": "#4285F4FF",
+              "light_color": "#4285F4FF"
+            }
+          }
+        },
+        {
+          "id": "worker-opencode",
+          "name": "Working AI opencode",
+          "render": "collab.working.opencode",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4CAF5033",
+              "light_color": "#2E7D3233"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-opencode",
+          "name": "Working AI logo opencode",
+          "render": "collab.working.opencode",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "opencode",
+            "color": {
+              "color": "#4CAF50FF",
+              "light_color": "#2E7D32FF"
+            }
+          }
+        },
+        {
+          "id": "worker-grok",
+          "name": "Working AI grok",
+          "render": "collab.working.grok",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#8B5CF633",
+              "light_color": "#7C3AED33"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-grok",
+          "name": "Working AI logo grok",
+          "render": "collab.working.grok",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "grok",
+            "color": {
+              "color": "#8B5CF6FF",
+              "light_color": "#7C3AEDFF"
+            }
+          }
+        },
+        {
+          "id": "worker-copilot",
+          "name": "Working AI copilot",
+          "render": "collab.working.copilot",
+          "x": "6",
+          "y": "11",
+          "width": "24",
+          "height": "24",
+          "corner_radius": "6",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#EC489933",
+              "light_color": "#DB277733"
+            }
+          },
+          "mouse_events": {
+            "click": "show_dashboard()",
+            "right_click": "show_context_menu(\"classic-v1\")"
+          }
+        },
+        {
+          "id": "worker-mark-copilot",
+          "name": "Working AI logo copilot",
+          "render": "collab.working.copilot",
+          "x": "10",
+          "y": "15",
+          "width": "16",
+          "height": "16",
+          "content": {
+            "type": "provider_mark",
+            "provider": "copilot",
+            "color": {
+              "color": "#EC4899FF",
+              "light_color": "#DB2777FF"
+            }
+          }
+        },
+        {
+          "id": "session-label",
+          "name": "5-hour label",
+          "render": "!(providers.count == 1 && providers.claude.enabled && !claude.session.available)",
+          "x": "6 + collab.running * 30",
+          "y": "4",
+          "width": "32",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{i18n.session_window}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#9A9A9AFF",
+              "light_color": "#404040FF"
+            }
+          }
+        },
+        {
+          "id": "weekly-label",
+          "name": "7-day label",
+          "render": "1",
+          "x": "6 + collab.running * 30",
+          "y": "25",
+          "width": "32",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{i18n.weekly_window}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#9A9A9AFF",
+              "light_color": "#404040FF"
+            }
+          }
+        },
+        {
+          "id": "provider-row",
+          "name": "Enabled providers",
+          "render": "1",
+          "x": "42 + collab.running * 30",
+          "width": "canvas.width - 48 - collab.running * 30",
+          "height": "46",
+          "layout": "row",
+          "gap": "10"
+        },
+        {
+          "id": "cursor-provider",
+          "name": "cursor usage",
+          "render": "providers.cursor.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "cursor-session-value",
+          "name": "cursor-session percent",
+          "render": "!(cursor.session.available && cursor.session.percentage >= 80)",
+          "parent": "cursor-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{cursor.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#E0E0E0FF",
+              "light_color": "#1A1A1AFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-session-bar",
+          "name": "cursor-session bar",
+          "render": "!(cursor.session.available && cursor.session.percentage >= 80)",
+          "parent": "cursor-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "cursor.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1A1A1AFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "cursor-session-value-hot",
+          "name": "cursor-session percent (near limit)",
+          "render": "cursor.session.available && cursor.session.percentage >= 80",
+          "parent": "cursor-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{cursor.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "cursor-session-bar-hot",
+          "name": "cursor-session bar (near limit)",
+          "render": "cursor.session.available && cursor.session.percentage >= 80",
+          "parent": "cursor-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "cursor.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "cursor-weekly-value",
+          "name": "cursor-weekly percent",
+          "render": "!(cursor.weekly.available && cursor.weekly.percentage >= 80)",
+          "parent": "cursor-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{cursor.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#E0E0E0FF",
+              "light_color": "#1A1A1AFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-weekly-bar",
+          "name": "cursor-weekly bar",
+          "render": "!(cursor.weekly.available && cursor.weekly.percentage >= 80)",
+          "parent": "cursor-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "cursor.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1A1A1AFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "cursor-weekly-value-hot",
+          "name": "cursor-weekly percent (near limit)",
+          "render": "cursor.weekly.available && cursor.weekly.percentage >= 80",
+          "parent": "cursor-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{cursor.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "cursor-weekly-bar-hot",
+          "name": "cursor-weekly bar (near limit)",
+          "render": "cursor.weekly.available && cursor.weekly.percentage >= 80",
+          "parent": "cursor-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "cursor.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "claude-provider",
+          "name": "claude usage",
+          "render": "providers.claude.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "claude-session-value",
+          "name": "claude-session percent",
+          "render": "claude.session.available && !(claude.session.available && claude.session.percentage >= 80)",
+          "parent": "claude-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F09A7AFF",
+              "light_color": "#A94F32FF"
+            }
+          }
+        },
+        {
+          "id": "claude-session-bar",
+          "name": "claude-session bar",
+          "render": "claude.session.available && !(claude.session.available && claude.session.percentage >= 80)",
+          "parent": "claude-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#D97757FF",
+              "light_color": "#D97757FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "claude-session-value-hot",
+          "name": "claude-session percent (near limit)",
+          "render": "claude.session.available && claude.session.available && claude.session.percentage >= 80",
+          "parent": "claude-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "claude-session-bar-hot",
+          "name": "claude-session bar (near limit)",
+          "render": "claude.session.available && claude.session.available && claude.session.percentage >= 80",
+          "parent": "claude-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "claude-weekly-value",
+          "name": "claude-weekly percent",
+          "render": "!(claude.weekly.available && claude.weekly.percentage >= 80)",
+          "parent": "claude-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F09A7AFF",
+              "light_color": "#A94F32FF"
+            }
+          }
+        },
+        {
+          "id": "claude-weekly-bar",
+          "name": "claude-weekly bar",
+          "render": "!(claude.weekly.available && claude.weekly.percentage >= 80)",
+          "parent": "claude-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#D97757FF",
+              "light_color": "#D97757FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "claude-weekly-value-hot",
+          "name": "claude-weekly percent (near limit)",
+          "render": "claude.weekly.available && claude.weekly.percentage >= 80",
+          "parent": "claude-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "claude-weekly-bar-hot",
+          "name": "claude-weekly bar (near limit)",
+          "render": "claude.weekly.available && claude.weekly.percentage >= 80",
+          "parent": "claude-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "fable-provider",
+          "name": "Fable weekly meter",
+          "render": "(providers.claude.enabled && claude.model.fable.available)",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "fable-label",
+          "name": "Fable label",
+          "render": "1",
+          "parent": "fable-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "Fable",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#B5A8E0FF",
+              "light_color": "#5B4B8AFF"
+            }
+          }
+        },
+        {
+          "id": "fable-weekly-value",
+          "name": "fable-weekly percent",
+          "render": "!(claude.model.fable.available && claude.model.fable.percentage >= 80)",
+          "parent": "fable-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.model.fable.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#B5A8E0FF",
+              "light_color": "#5B4B8AFF"
+            }
+          }
+        },
+        {
+          "id": "fable-weekly-bar",
+          "name": "fable-weekly bar",
+          "render": "!(claude.model.fable.available && claude.model.fable.percentage >= 80)",
+          "parent": "fable-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.model.fable.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#7C6BB0FF",
+              "light_color": "#7C6BB0FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "fable-weekly-value-hot",
+          "name": "fable-weekly percent (near limit)",
+          "render": "claude.model.fable.available && claude.model.fable.percentage >= 80",
+          "parent": "fable-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{claude.model.fable.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "fable-weekly-bar-hot",
+          "name": "fable-weekly bar (near limit)",
+          "render": "claude.model.fable.available && claude.model.fable.percentage >= 80",
+          "parent": "fable-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "claude.model.fable.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "codex-provider",
+          "name": "codex usage",
+          "render": "providers.codex.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "codex-session-value",
+          "name": "codex-session percent",
+          "render": "!(codex.five_hour.available && codex.five_hour.percentage >= 80)",
+          "parent": "codex-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.five_hour.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            }
+          }
+        },
+        {
+          "id": "codex-session-bar",
+          "name": "codex-session bar",
+          "render": "!(codex.five_hour.available && codex.five_hour.percentage >= 80)",
+          "parent": "codex-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "codex.five_hour.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "codex-session-value-hot",
+          "name": "codex-session percent (near limit)",
+          "render": "codex.five_hour.available && codex.five_hour.percentage >= 80",
+          "parent": "codex-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.five_hour.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "codex-session-bar-hot",
+          "name": "codex-session bar (near limit)",
+          "render": "codex.five_hour.available && codex.five_hour.percentage >= 80",
+          "parent": "codex-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "codex.five_hour.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "codex-weekly-value",
+          "name": "codex-weekly percent",
+          "render": "!(codex.weekly.available && codex.weekly.percentage >= 80)",
+          "parent": "codex-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            }
+          }
+        },
+        {
+          "id": "codex-weekly-bar",
+          "name": "codex-weekly bar",
+          "render": "!(codex.weekly.available && codex.weekly.percentage >= 80)",
+          "parent": "codex-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "codex.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "codex-weekly-value-hot",
+          "name": "codex-weekly percent (near limit)",
+          "render": "codex.weekly.available && codex.weekly.percentage >= 80",
+          "parent": "codex-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{codex.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "codex-weekly-bar-hot",
+          "name": "codex-weekly bar (near limit)",
+          "render": "codex.weekly.available && codex.weekly.percentage >= 80",
+          "parent": "codex-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "codex.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "antigravity-provider",
+          "name": "antigravity usage",
+          "render": "providers.antigravity.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "antigravity-session-value",
+          "name": "antigravity-session percent",
+          "render": "!(antigravity.session.available && antigravity.session.percentage >= 80)",
+          "parent": "antigravity-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#8AB4F8FF",
+              "light_color": "#1967D2FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-session-bar",
+          "name": "antigravity-session bar",
+          "render": "!(antigravity.session.available && antigravity.session.percentage >= 80)",
+          "parent": "antigravity-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "antigravity.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#4285F4FF",
+              "light_color": "#4285F4FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "antigravity-session-value-hot",
+          "name": "antigravity-session percent (near limit)",
+          "render": "antigravity.session.available && antigravity.session.percentage >= 80",
+          "parent": "antigravity-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-session-bar-hot",
+          "name": "antigravity-session bar (near limit)",
+          "render": "antigravity.session.available && antigravity.session.percentage >= 80",
+          "parent": "antigravity-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "antigravity.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "antigravity-weekly-value",
+          "name": "antigravity-weekly percent",
+          "render": "!(antigravity.weekly.available && antigravity.weekly.percentage >= 80)",
+          "parent": "antigravity-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#8AB4F8FF",
+              "light_color": "#1967D2FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-weekly-bar",
+          "name": "antigravity-weekly bar",
+          "render": "!(antigravity.weekly.available && antigravity.weekly.percentage >= 80)",
+          "parent": "antigravity-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "antigravity.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#4285F4FF",
+              "light_color": "#4285F4FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "antigravity-weekly-value-hot",
+          "name": "antigravity-weekly percent (near limit)",
+          "render": "antigravity.weekly.available && antigravity.weekly.percentage >= 80",
+          "parent": "antigravity-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-weekly-bar-hot",
+          "name": "antigravity-weekly bar (near limit)",
+          "render": "antigravity.weekly.available && antigravity.weekly.percentage >= 80",
+          "parent": "antigravity-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "antigravity.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "opencode-provider",
+          "name": "opencode usage",
+          "render": "providers.opencode.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "opencode-session-value",
+          "name": "opencode-session percent",
+          "render": "!(opencode.session.available && opencode.session.percentage >= 80)",
+          "parent": "opencode-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{opencode.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#81C784FF",
+              "light_color": "#1B5E20FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-session-bar",
+          "name": "opencode-session bar",
+          "render": "!(opencode.session.available && opencode.session.percentage >= 80)",
+          "parent": "opencode-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "opencode.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#4CAF50FF",
+              "light_color": "#2E7D32FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "opencode-session-value-hot",
+          "name": "opencode-session percent (near limit)",
+          "render": "opencode.session.available && opencode.session.percentage >= 80",
+          "parent": "opencode-provider",
+          "y": "4",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{opencode.session.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-session-bar-hot",
+          "name": "opencode-session bar (near limit)",
+          "render": "opencode.session.available && opencode.session.percentage >= 80",
+          "parent": "opencode-provider",
+          "y": "18",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "opencode.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "opencode-weekly-value",
+          "name": "opencode-weekly percent",
+          "render": "!(opencode.weekly.available && opencode.weekly.percentage >= 80)",
+          "parent": "opencode-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{opencode.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#81C784FF",
+              "light_color": "#1B5E20FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-weekly-bar",
+          "name": "opencode-weekly bar",
+          "render": "!(opencode.weekly.available && opencode.weekly.percentage >= 80)",
+          "parent": "opencode-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "opencode.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#4CAF50FF",
+              "light_color": "#2E7D32FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "opencode-weekly-value-hot",
+          "name": "opencode-weekly percent (near limit)",
+          "render": "opencode.weekly.available && opencode.weekly.percentage >= 80",
+          "parent": "opencode-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{opencode.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-weekly-bar-hot",
+          "name": "opencode-weekly bar (near limit)",
+          "render": "opencode.weekly.available && opencode.weekly.percentage >= 80",
+          "parent": "opencode-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "opencode.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "grok-provider",
+          "name": "grok usage",
+          "render": "providers.grok.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "grok-weekly-value",
+          "name": "grok-weekly percent",
+          "render": "!(grok.weekly.available && grok.weekly.percentage >= 80)",
+          "parent": "grok-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{grok.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#B79CFAFF",
+              "light_color": "#6D28D9FF"
+            }
+          }
+        },
+        {
+          "id": "grok-weekly-bar",
+          "name": "grok-weekly bar",
+          "render": "!(grok.weekly.available && grok.weekly.percentage >= 80)",
+          "parent": "grok-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "grok.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#8B5CF6FF",
+              "light_color": "#7C3AEDFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "grok-weekly-value-hot",
+          "name": "grok-weekly percent (near limit)",
+          "render": "grok.weekly.available && grok.weekly.percentage >= 80",
+          "parent": "grok-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{grok.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "grok-weekly-bar-hot",
+          "name": "grok-weekly bar (near limit)",
+          "render": "grok.weekly.available && grok.weekly.percentage >= 80",
+          "parent": "grok-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "grok.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "copilot-provider",
+          "name": "copilot usage",
+          "render": "providers.copilot.enabled",
+          "parent": "provider-row",
+          "width": "34",
+          "height": "46"
+        },
+        {
+          "id": "copilot-weekly-value",
+          "name": "copilot-weekly percent",
+          "render": "!(copilot.weekly.available && copilot.weekly.percentage >= 80)",
+          "parent": "copilot-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{copilot.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F58AC0FF",
+              "light_color": "#BE185DFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-weekly-bar",
+          "name": "copilot-weekly bar",
+          "render": "!(copilot.weekly.available && copilot.weekly.percentage >= 80)",
+          "parent": "copilot-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "copilot.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#EC4899FF",
+              "light_color": "#DB2777FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "copilot-weekly-value-hot",
+          "name": "copilot-weekly percent (near limit)",
+          "render": "copilot.weekly.available && copilot.weekly.percentage >= 80",
+          "parent": "copilot-provider",
+          "y": "25",
+          "width": "34",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{copilot.weekly.display:percent}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "bold",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            }
+          }
+        },
+        {
+          "id": "copilot-weekly-bar-hot",
+          "name": "copilot-weekly bar (near limit)",
+          "render": "copilot.weekly.available && copilot.weekly.percentage >= 80",
+          "parent": "copilot-provider",
+          "y": "39",
+          "width": "34",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "copilot.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#FF6B6BFF",
+              "light_color": "#C62828FF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#C4C4C4FF"
+            },
+            "corner_radius": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "claude-tray-icon",
+      "name": "Claude Code usage",
+      "render": "providers.claude.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#D97757FF"
+        }
+      },
+      "corner_radius": "1",
+      "children": [
+        {
+          "id": "claude-tray-70-color",
+          "name": "Claude 50 to 70 percent colour transition",
+          "render": "claude.headline.percentage > 50",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#D08540FF",
+              "opacity": "clamp((claude.session.percentage - 50) / 20, 0, 1)"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "claude-tray-85-color",
+          "name": "Claude 70 to 85 percent colour transition",
+          "render": "claude.headline.percentage > 70",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#CC8C20FF",
+              "opacity": "clamp((claude.session.percentage - 70) / 15, 0, 1)"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "claude-tray-95-color",
+          "name": "Claude 85 to 95 percent colour transition",
+          "render": "claude.headline.percentage > 85",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#C45020FF",
+              "opacity": "clamp((claude.session.percentage - 85) / 10, 0, 1)"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "claude-tray-100-color",
+          "name": "Claude 95 to 100 percent colour transition",
+          "render": "claude.headline.percentage > 95",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#B82020FF",
+              "opacity": "clamp((claude.session.percentage - 95) / 5, 0, 1)"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "claude-tray-one-digit",
+          "name": "Claude one-digit percentage",
+          "render": "(data.poll_ok && claude.available && claude.headline.display < 9.5) && claude.credits.available == 0",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-two-digits",
+          "name": "Claude two-digit percentage",
+          "render": "(data.poll_ok && claude.available && claude.headline.display >= 9.5 && claude.headline.display < 99.5) && claude.credits.available == 0",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-three-digits",
+          "name": "Claude three-digit percentage",
+          "render": "(data.poll_ok && claude.available && claude.headline.display >= 99.5) && claude.credits.available == 0",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-credit-one-digit",
+          "name": "claude credit balance badge",
+          "render": "data.poll_ok && claude.available && claude.credits.available && claude.credits.balance < 9.5",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-credit-two-digits",
+          "name": "claude credit balance badge",
+          "render": "data.poll_ok && claude.available && claude.credits.available && claude.credits.balance >= 9.5 && claude.credits.balance < 99.5",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-credit-three-digits",
+          "name": "claude credit balance badge",
+          "render": "data.poll_ok && claude.available && claude.credits.available && claude.credits.balance >= 99.5 && claude.credits.balance < 999.5",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "claude-tray-credit-thousands",
+          "name": "claude credit balance badge",
+          "render": "data.poll_ok && claude.available && claude.credits.available && claude.credits.balance >= 999.5",
+          "parent": "claude-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{claude.credits.balance / 1000:0.0}k",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "codex-tray-icon",
+      "name": "Codex usage",
+      "render": "providers.codex.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "codex-tray-high-outline",
+          "name": "Codex high-usage dark outline",
+          "render": "codex.headline.percentage >= 90",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#111111FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "codex-tray-low-fill",
+          "name": "Codex normal dark fill",
+          "render": "codex.headline.percentage < 90",
+          "parent": "codex-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#111111FF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "codex-tray-high-fill",
+          "name": "Codex high-usage white fill",
+          "render": "codex.headline.percentage >= 90",
+          "parent": "codex-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "codex-tray-placeholder",
+          "name": "Codex loading placeholder",
+          "render": "data.poll_ok == 0 || codex.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "C",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-low-one-digit",
+          "name": "Codex normal one-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display < 9.5 && codex.headline.percentage < 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-low-two-digits",
+          "name": "Codex normal two-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display >= 9.5 && codex.headline.display < 99.5 && codex.headline.percentage < 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-low-three-digits",
+          "name": "Codex normal three-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display >= 99.5 && codex.headline.percentage < 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-high-one-digit",
+          "name": "Codex high-usage one-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display < 9.5 && codex.headline.percentage >= 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#111111FF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-high-two-digits",
+          "name": "Codex high-usage two-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display >= 9.5 && codex.headline.display < 99.5 && codex.headline.percentage >= 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#111111FF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-high-three-digits",
+          "name": "Codex high-usage three-digit percentage",
+          "render": "(data.poll_ok && codex.available && codex.headline.display >= 99.5 && codex.headline.percentage >= 90) && codex.credits.available == 0",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#111111FF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-credit-one-digit",
+          "name": "codex credit balance badge",
+          "render": "data.poll_ok && codex.available && codex.credits.available && codex.credits.balance < 9.5",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-credit-two-digits",
+          "name": "codex credit balance badge",
+          "render": "data.poll_ok && codex.available && codex.credits.available && codex.credits.balance >= 9.5 && codex.credits.balance < 99.5",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-credit-three-digits",
+          "name": "codex credit balance badge",
+          "render": "data.poll_ok && codex.available && codex.credits.available && codex.credits.balance >= 99.5 && codex.credits.balance < 999.5",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.credits.balance:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#111111FF"
+            }
+          }
+        },
+        {
+          "id": "codex-tray-credit-thousands",
+          "name": "codex credit balance badge",
+          "render": "data.poll_ok && codex.available && codex.credits.available && codex.credits.balance >= 999.5",
+          "parent": "codex-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{codex.credits.balance / 1000:0.0}k",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#111111FF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "antigravity-tray-icon",
+      "name": "Antigravity usage",
+      "render": "providers.antigravity.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "antigravity-tray-high-outline",
+          "name": "Antigravity high-usage blue outline",
+          "render": "antigravity.headline.percentage >= 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#1967D2FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "antigravity-tray-low-fill",
+          "name": "Antigravity normal blue fill",
+          "render": "antigravity.headline.percentage < 90",
+          "parent": "antigravity-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#4285F4FF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "antigravity-tray-high-fill",
+          "name": "Antigravity high-usage white fill",
+          "render": "antigravity.headline.percentage >= 90",
+          "parent": "antigravity-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "antigravity-tray-placeholder",
+          "name": "Antigravity loading placeholder",
+          "render": "data.poll_ok == 0 || antigravity.available == 0",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "A",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-low-one-digit",
+          "name": "Antigravity normal one-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display < 9.5 && antigravity.headline.percentage < 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-low-two-digits",
+          "name": "Antigravity normal two-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display >= 9.5 && antigravity.headline.display < 99.5 && antigravity.headline.percentage < 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-low-three-digits",
+          "name": "Antigravity normal three-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display >= 99.5 && antigravity.headline.percentage < 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-high-one-digit",
+          "name": "Antigravity high-usage one-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display < 9.5 && antigravity.headline.percentage >= 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1967D2FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-high-two-digits",
+          "name": "Antigravity high-usage two-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display >= 9.5 && antigravity.headline.display < 99.5 && antigravity.headline.percentage >= 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1967D2FF"
+            }
+          }
+        },
+        {
+          "id": "antigravity-tray-high-three-digits",
+          "name": "Antigravity high-usage three-digit percentage",
+          "render": "data.poll_ok && antigravity.available && antigravity.headline.display >= 99.5 && antigravity.headline.percentage >= 90",
+          "parent": "antigravity-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{antigravity.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1967D2FF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "cursor-tray-icon",
+      "name": "Cursor usage",
+      "render": "providers.cursor.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "cursor-tray-high-outline",
+          "name": "Cursor high-usage black outline",
+          "render": "cursor.headline.percentage >= 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#1A1A1AFF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "cursor-tray-low-fill",
+          "name": "Cursor normal black fill",
+          "render": "cursor.headline.percentage < 90",
+          "parent": "cursor-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#1A1A1AFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "cursor-tray-high-fill",
+          "name": "Cursor high-usage white fill",
+          "render": "cursor.headline.percentage >= 90",
+          "parent": "cursor-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "cursor-tray-placeholder",
+          "name": "Cursor loading placeholder",
+          "render": "data.poll_ok == 0 || cursor.available == 0",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "Cu",
+            "font_family": "Arial Bold",
+            "font_size": "34",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-low-one-digit",
+          "name": "Cursor normal one-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display < 9.5 && cursor.headline.percentage < 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-low-two-digits",
+          "name": "Cursor normal two-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display >= 9.5 && cursor.headline.display < 99.5 && cursor.headline.percentage < 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-low-three-digits",
+          "name": "Cursor normal three-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display >= 99.5 && cursor.headline.percentage < 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-high-one-digit",
+          "name": "Cursor high-usage one-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display < 9.5 && cursor.headline.percentage >= 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1A1A1AFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-high-two-digits",
+          "name": "Cursor high-usage two-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display >= 9.5 && cursor.headline.display < 99.5 && cursor.headline.percentage >= 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1A1A1AFF"
+            }
+          }
+        },
+        {
+          "id": "cursor-tray-high-three-digits",
+          "name": "Cursor high-usage three-digit percentage",
+          "render": "data.poll_ok && cursor.available && cursor.headline.display >= 99.5 && cursor.headline.percentage >= 90",
+          "parent": "cursor-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{cursor.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1A1A1AFF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "grok-tray-icon",
+      "name": "Grok usage",
+      "render": "providers.grok.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "grok-tray-high-outline",
+          "name": "Grok high-usage black outline",
+          "render": "grok.headline.percentage >= 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#5B21B6FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "grok-tray-low-fill",
+          "name": "Grok normal black fill",
+          "render": "grok.headline.percentage < 90",
+          "parent": "grok-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#7C3AEDFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "grok-tray-high-fill",
+          "name": "Grok high-usage white fill",
+          "render": "grok.headline.percentage >= 90",
+          "parent": "grok-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "grok-tray-placeholder",
+          "name": "Grok loading placeholder",
+          "render": "data.poll_ok == 0 || grok.available == 0",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "Gr",
+            "font_family": "Arial Bold",
+            "font_size": "34",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-low-one-digit",
+          "name": "Grok normal one-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display < 9.5 && grok.headline.percentage < 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-low-two-digits",
+          "name": "Grok normal two-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display >= 9.5 && grok.headline.display < 99.5 && grok.headline.percentage < 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-low-three-digits",
+          "name": "Grok normal three-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display >= 99.5 && grok.headline.percentage < 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-high-one-digit",
+          "name": "Grok high-usage one-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display < 9.5 && grok.headline.percentage >= 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#5B21B6FF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-high-two-digits",
+          "name": "Grok high-usage two-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display >= 9.5 && grok.headline.display < 99.5 && grok.headline.percentage >= 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#5B21B6FF"
+            }
+          }
+        },
+        {
+          "id": "grok-tray-high-three-digits",
+          "name": "Grok high-usage three-digit percentage",
+          "render": "data.poll_ok && grok.available && grok.headline.display >= 99.5 && grok.headline.percentage >= 90",
+          "parent": "grok-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{grok.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#5B21B6FF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "copilot-tray-icon",
+      "name": "Copilot usage",
+      "render": "providers.copilot.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "copilot-tray-high-outline",
+          "name": "Copilot high-usage black outline",
+          "render": "copilot.headline.percentage >= 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#9D174DFF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "copilot-tray-low-fill",
+          "name": "Copilot normal black fill",
+          "render": "copilot.headline.percentage < 90",
+          "parent": "copilot-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#DB2777FF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "copilot-tray-high-fill",
+          "name": "Copilot high-usage white fill",
+          "render": "copilot.headline.percentage >= 90",
+          "parent": "copilot-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "copilot-tray-placeholder",
+          "name": "Copilot loading placeholder",
+          "render": "data.poll_ok == 0 || copilot.available == 0",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "Cp",
+            "font_family": "Arial Bold",
+            "font_size": "34",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-low-one-digit",
+          "name": "Copilot normal one-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display < 9.5 && copilot.headline.percentage < 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-low-two-digits",
+          "name": "Copilot normal two-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display >= 9.5 && copilot.headline.display < 99.5 && copilot.headline.percentage < 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-low-three-digits",
+          "name": "Copilot normal three-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display >= 99.5 && copilot.headline.percentage < 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-high-one-digit",
+          "name": "Copilot high-usage one-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display < 9.5 && copilot.headline.percentage >= 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#9D174DFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-high-two-digits",
+          "name": "Copilot high-usage two-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display >= 9.5 && copilot.headline.display < 99.5 && copilot.headline.percentage >= 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#9D174DFF"
+            }
+          }
+        },
+        {
+          "id": "copilot-tray-high-three-digits",
+          "name": "Copilot high-usage three-digit percentage",
+          "render": "data.poll_ok && copilot.available && copilot.headline.display >= 99.5 && copilot.headline.percentage >= 90",
+          "parent": "copilot-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{copilot.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#9D174DFF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "opencode-tray-icon",
+      "name": "OpenCode usage",
+      "render": "providers.opencode.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "opencode-tray-high-outline",
+          "name": "OpenCode high-usage green outline",
+          "render": "opencode.headline.percentage >= 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#1B5E20FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "opencode-tray-low-fill",
+          "name": "OpenCode normal green fill",
+          "render": "opencode.headline.percentage < 90",
+          "parent": "opencode-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#2E7D32FF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "opencode-tray-high-fill",
+          "name": "OpenCode high-usage white fill",
+          "render": "opencode.headline.percentage >= 90",
+          "parent": "opencode-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "opencode-tray-placeholder",
+          "name": "OpenCode loading placeholder",
+          "render": "data.poll_ok == 0 || opencode.available == 0",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "O",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-low-one-digit",
+          "name": "OpenCode normal one-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display < 9.5 && opencode.headline.percentage < 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-low-two-digits",
+          "name": "OpenCode normal two-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display >= 9.5 && opencode.headline.display < 99.5 && opencode.headline.percentage < 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-low-three-digits",
+          "name": "OpenCode normal three-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display >= 99.5 && opencode.headline.percentage < 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-high-one-digit",
+          "name": "OpenCode high-usage one-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display < 9.5 && opencode.headline.percentage >= 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1B5E20FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-high-two-digits",
+          "name": "OpenCode high-usage two-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display >= 9.5 && opencode.headline.display < 99.5 && opencode.headline.percentage >= 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1B5E20FF"
+            }
+          }
+        },
+        {
+          "id": "opencode-tray-high-three-digits",
+          "name": "OpenCode high-usage three-digit percentage",
+          "render": "data.poll_ok && opencode.available && opencode.headline.display >= 99.5 && opencode.headline.percentage >= 90",
+          "parent": "opencode-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{opencode.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#1B5E20FF"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

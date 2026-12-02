@@ -2492,13 +2492,31 @@ fn starter_tray_icons_follow_enabled_providers() {
 }
 
 #[test]
+fn slim_theme_only_makes_room_for_the_worker_while_an_ai_is_working() {
+    let theme = bundled_theme(SLIM_THEME_ID).unwrap().unwrap();
+    let providers = ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Antigravity]);
+    let width = |working| {
+        let runtime =
+            ThemeRuntime::from_providers(providers).with_collab(crate::collab::CollabIndicator {
+                connected: true,
+                working,
+                ..Default::default()
+            });
+        render_theme_surface_with_runtime(&theme, 0, None, runtime).width
+    };
+    assert_eq!(width(None), 126);
+    assert_eq!(width(Some("antigravity")), 156);
+}
+
+#[test]
 fn built_in_themes_are_valid_and_cannot_be_saved_as_editable_themes() {
-    assert_eq!(BUILTIN_THEME_SOURCES.len(), 5);
+    assert_eq!(BUILTIN_THEME_SOURCES.len(), 6);
     assert_eq!(BUILTIN_THEME_SOURCES[0].0, CLASSIC_THEME_ID);
     assert_eq!(BUILTIN_THEME_SOURCES[1].0, CLASSIC_CLEAR_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[2].0, COMPACT_FLUENT_QUAD_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[3].0, CLASSIC_VERTICAL_THEME_ID);
-    assert_eq!(BUILTIN_THEME_SOURCES[4].0, STACKED_ROWS_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[2].0, SLIM_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[3].0, COMPACT_FLUENT_QUAD_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[4].0, CLASSIC_VERTICAL_THEME_ID);
+    assert_eq!(BUILTIN_THEME_SOURCES[5].0, STACKED_ROWS_THEME_ID);
     assert!(REMOVED_BUILTIN_THEME_IDS
         .iter()
         .all(|id| !is_builtin_theme_id(id)));

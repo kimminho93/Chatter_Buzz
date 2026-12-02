@@ -7,6 +7,7 @@
 > 변경 사항 / Changes:
 > - **Antigravity Gemini 사용량 표시 수정** — Gemini 4 Argon이 메인 "Gemini Models" 그룹에 포함된 뒤로 Gemini 사용량이 표시되지 않던 문제를 고쳤습니다. / Fixes Gemini usage not showing after Google moved Gemini 4 Argon into the main quota group.
 > - **Classic Clear 테마** (생성기: [custom-themes/](custom-themes/)) — 글자가 잘리지 않도록 행 이름과 사용량 칸을 넓히고 협업 작업자 칸을 넣은 내장 테마입니다. **설정 → 테마**에서 선택할 수 있습니다. / A built-in Classic variant with wider labels and values plus the collaboration worker slot, selectable in **Settings → Themes**.
+> - **Slim 테마** (생성기: [custom-themes/make-slim.js](custom-themes/make-slim.js)) — 퍼센트와 얇은 막대만 보여 Classic Clear의 약 3분의 1 폭으로 줄인 내장 테마입니다. 80%를 넘으면 빨간색으로 바뀝니다. / A built-in theme about a third as wide, with percentages over thin bars that turn red from 80%.
 >
 > ![Classic Clear](custom-themes/preview.png)
 

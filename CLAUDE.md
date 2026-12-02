@@ -12,7 +12,7 @@ Rust(egui/eframe) 앱 `Chatter_Buzz.exe`와 Node.js 협업 엔진(`collab-engine
 ## 구조
 - `src/` — Rust 앱. 위젯(`window/`, `theme_engine/`, `theme_render/`), 대시보드(`studio_app/`), 사용량 수집(`poller/`), 업데이터(`updater/`), 협업 센터 클라이언트(`collab.rs`, `studio_app/studio_collab.rs`).
 - `collab-engine/` — 협업 엔진(Node.js, 의존성 없음). exe에 `include_str!`로 묶여 `%APPDATA%\…\collab\engine\`에 설치된다. 앱은 엔진 빌드 값(`engineBuild`)이 다르면 쉬고 있을 때 엔진을 다시 시작한다.
-- `src/themes/*.json` — 내장 테마. Classic Clear는 `custom-themes/make-classic-clear.js`로 생성한다(손으로 고치지 않는다).
+- `src/themes/*.json` — 내장 테마. Classic Clear는 `custom-themes/make-classic-clear.js`, Slim은 `custom-themes/make-slim.js`로 생성한다(손으로 고치지 않는다).
 - `src/localization/locales/*.toml` — UI 문구 14개 언어. 새 문구는 `language.text("영문 키")`로 쓰고 **14개 파일 모두**에 키를 추가한다(`ko.toml`은 한국어, 나머지는 영어 그대로 가능, 파일 끝에 덧붙이면 빌드가 정렬한다).
 - `docs/collab-tasks/` — AI 간 작업 지시서. `docs/feature-map.md` — 기능별 코드 위치.
 
