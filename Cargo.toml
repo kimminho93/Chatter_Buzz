@@ -73,7 +73,7 @@ features = [
 tempfile = "3"
 
 [build-dependencies]
-epaint_default_fonts = "0.37"
+epaint_default_fonts = "0.38"
 heck = "0.5"
 lucide-icons = "1.30"
 oxifont-subset = "0.2.2"
